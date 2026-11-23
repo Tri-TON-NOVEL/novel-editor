@@ -6639,6 +6639,16 @@ function bindEvents() {
     e.preventDefault();
     restoreInspected(e.submitter.value === 'restore-new', e.submitter).catch(fail);
   });
+  // 読み込まない：知らせの画面の「読み込まない」と同じ。開いた時点の最新までを確認済みにし、自動バックアップを続ける
+  // （「閉じる」は何も決めずに閉じる）
+  $('backup-skip').addEventListener('click', () => {
+    const ack = inspectedBackup?.acknowledge;
+    if (ack) sync.markChecked(ack);
+    syncPending = null;
+    renderSyncState();
+    $('backup-inspect-dialog').close('skip');
+    toast('読み込みませんでした');
+  });
   bindDialog('sync-target-dialog', saveSyncTargets);
   $('sync-target-all').addEventListener('click', () => $('sync-target-list').querySelectorAll('input').forEach((x) => { x.checked = true; }));
   $('sync-target-none').addEventListener('click', () => $('sync-target-list').querySelectorAll('input').forEach((x) => { x.checked = false; }));
