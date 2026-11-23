@@ -233,10 +233,10 @@
             </div>
             <div class="editor-tools" role="toolbar" aria-label="入力補助">
               <button type="button" class="tool" data-insert="ruby" data-max-tool="ruby" title="選択した文字にルビを振る">ルビ</button>
-              <button type="button" class="tool" data-insert="dots" data-max-tool="dots" title="選択した文字に傍点を付ける">傍点</button>
-              <button type="button" class="tool narou-only" data-insert="image" data-max-tool="image" title="みてみんの画像から挿絵を入れる">挿絵</button>
+              <button type="button" class="tool" data-insert="dots" data-max-tool="dots" data-icon="dots" aria-label="傍点" title="選択した文字に傍点を付ける">傍点</button>
+              <button type="button" class="tool narou-only" data-insert="image" data-max-tool="image" data-icon="image" aria-label="挿絵" title="みてみんの画像から挿絵を入れる">挿絵</button>
               <details class="menu" data-max-tool="symbols">
-                <summary class="tool">記号</summary>
+                <summary class="tool" data-icon="symbols" aria-label="記号" title="記号">記号</summary>
                 <div class="menu-list symbol-list" id="symbol-list"></div>
               </details>
               <button type="button" class="tool" data-action="auto-indent" data-max-tool="indent" title="段落の先頭に全角スペースを入れる">字下げ</button>
@@ -1248,7 +1248,7 @@
         <label><input type="radio" name="ui-buttons" value="text"> テキスト表示</label>
         <label><input type="radio" name="ui-buttons" value="icon"> アイコン表示</label>
       </div>
-      <p class="hint">アイコン表示にすると、検索・置換・コピー・貼り付け・全て選択・字下げ・戻す・やり直す・設定・目次・昇順／降順・編集エピソード保存を、アイコンだけで表示します（マウスを重ねると名前が出ます）。</p>
+      <p class="hint">アイコン表示にすると、検索・置換・コピー・貼り付け・全て選択・字下げ・傍点・記号・挿絵・戻す・やり直す・設定・目次・昇順／降順・編集エピソード保存を、アイコンだけで表示します（マウスを重ねると名前が出ます）。</p>
     </fieldset>
     <fieldset class="checks">
       <legend>上部バー</legend>
