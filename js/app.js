@@ -311,7 +311,10 @@ function renderSaveButton() {
   // 0.97：印は、端末ごとの最新の記録にまだ入れていない変更（ボタンで上書きするのはそちら）
   const unsaved = sync.isLiveDirty();
   const saving = manualServerSaving || sync.isRunning?.();
-  b.textContent = saving ? '保存中…' : unsaved ? '編集エピソード保存●' : '編集エピソード保存';
+  // 文字は .label に入れる（アイコン表示のときは隠して、アイコンと●だけにする。0.97）
+  const label = Object.assign(document.createElement('span'), { className: 'label', textContent: saving ? '保存中…' : '編集エピソード保存' });
+  b.replaceChildren(label, ...(unsaved && !saving ? [Object.assign(document.createElement('span'), { className: 'dot', textContent: '●' })] : []));
+  b.setAttribute('aria-label', saving ? '保存中' : '編集エピソード保存');
   b.disabled = !!saving;
   b.classList.toggle('saving', !!saving);
   b.classList.toggle('unsaved', unsaved);
@@ -567,7 +570,9 @@ function renderSortControls() {
   $('ep-grouping').value = epSort.grouped ? 'chapters' : 'flat';
   $('ep-sort').value = epSort.key;
   const dir = $('ep-sort-dir');
-  dir.textContent = epSort.dir === 'asc' ? '↑ 昇順' : '↓ 降順';
+  // 矢印のあとの文字は .label（アイコン表示のときは矢印だけにする。0.97）
+  dir.replaceChildren(epSort.dir === 'asc' ? '↑' : '↓', Object.assign(document.createElement('span'), { className: 'label', textContent: epSort.dir === 'asc' ? ' 昇順' : ' 降順' }));
+  dir.setAttribute('aria-label', epSort.dir === 'asc' ? '昇順' : '降順');
   dir.title = epSort.dir === 'asc' ? '昇順（クリックで降順に）' : '降順（クリックで昇順に）';
 }
 
@@ -5649,7 +5654,35 @@ function openWorkCodes() {
   $('work-codes-dialog').showModal();
 }
 
+// ---------- ボタンのアイコン表示（0.97） ----------
+// 「設定」→「表示」の「ボタンの表示」で「アイコン表示」にすると、よく使われる形のアイコンがあるボタンを、アイコンだけにする。
+// 対象は文字で見分けて data-icon を付ける（あとから作るボタンも、MutationObserver で付ける）。ダイアログの下のボタンは対象外
+// 戻す・やり直す・昇順／降順・編集エピソード保存は、文字を .label に入れてあり、アイコン表示のときは .label を隠す
+const ICON_BUTTONS = { 検索: 'search', 置換: 'replace', コピー: 'copy', 貼り付け: 'paste', 全て選択: 'select-all', 字下げ: 'indent' };
+function markIconButton(b) {
+  if (b.dataset.icon || b.closest('.dialog-foot')) return;
+  const text = b.textContent.trim();
+  const name = ICON_BUTTONS[text];
+  if (!name) return;
+  b.dataset.icon = name;
+  if (!b.getAttribute('aria-label')) b.setAttribute('aria-label', text);
+  if (!b.title) b.title = text;
+}
+function watchIconButtons() {
+  document.querySelectorAll('button').forEach(markIconButton);
+  new MutationObserver((list) => {
+    for (const m of list) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        if (n.matches('button')) markIconButton(n);
+        n.querySelectorAll?.('button').forEach(markIconButton);
+      }
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+}
+
 function applyPrefs() {
+  document.documentElement.dataset.buttons = uiValue('buttons', 'text') === 'icon' ? 'icon' : 'text';
   document.documentElement.dataset.font = uiValue('font', 'serif');
   document.documentElement.style.setProperty('--body-size', uiValue('fontSize', '18') + 'px');
   applyUiPrefs();
@@ -5741,6 +5774,8 @@ function renderUiProfileEditor(profile = uiEditing || uiActive()) {
   });
   const defaults = { font: 'serif', fontSize: '18' };
   document.querySelectorAll('[data-uiv]').forEach((s) => { s.value = String(uiValue(s.dataset.uiv, defaults[s.dataset.uiv], profile)); });
+  const buttons = uiValue('buttons', 'text', profile) === 'icon' ? 'icon' : 'text';
+  document.querySelectorAll('[name="ui-buttons"]').forEach((r) => { r.checked = r.value === buttons; });
 }
 
 // 表示・非表示を切り替える部品（キー → 要素）
@@ -6725,6 +6760,8 @@ function bindEvents() {
   // 表示・ボタンの設定はチェックした時点で反映・保存する
   document.querySelectorAll('[data-ui]').forEach((c) => c.addEventListener('change', () => setUiPref(c.dataset.ui, c.checked)));
   document.querySelectorAll('[data-uiv]').forEach((s) => s.addEventListener('change', () => setUiPref(s.dataset.uiv, s.value)));
+  document.querySelectorAll('[name="ui-buttons"]').forEach((r) => r.addEventListener('change', () => { if (r.checked) setUiPref('buttons', r.value); }));
+  watchIconButtons();
   document.querySelectorAll('[name="ui-active"]').forEach((r) => r.addEventListener('change', () => { if (r.checked) setUiActive(r.value); }));
   // 全て選択（押してもフォーカスを奪わないよう、押した時点では何もしない）
   document.querySelectorAll('[data-selall]').forEach((b) => {
