@@ -4359,9 +4359,13 @@ async function openSyncRestore(mode = 'restore', { notice = null } = {}) {
   // お知らせのときは「この端末の記録を使う」「あとで／読み込まない」、そうでなければ「閉じる」
   const keep = $('sync-keep-mine');
   const later = $('sync-later');
+  const skip = $('sync-skip');
   keep.hidden = !(notice && notice.localChanged);
-  later.hidden = !notice;
-  later.textContent = notice?.localChanged ? 'あとで' : '読み込まない';
+  // 「あとで」は、この端末にも保存していない変更があるときだけ（決めるまで自動バックアップを止めておく）。
+  // 「読み込まない」は、お知らせのときはいつも出す（0.97。前は変更があるときに出なかった）
+  later.hidden = !(notice && notice.localChanged);
+  later.textContent = 'あとで';
+  skip.hidden = !notice;
   $('sync-restore-close').hidden = !!notice;
   let decided = false;
   const decide = () => { decided = true; };
@@ -4389,6 +4393,16 @@ async function openSyncRestore(mode = 'restore', { notice = null } = {}) {
     sync.markChecked(notice.entry);
   };
   later.onclick = () => { decide(); dialog.close(); doLater(); };
+  // 読み込まない：このバックアップ（と、それより前のもの）を確認済みにして、自動バックアップを続ける。
+  // この端末の保存していない変更は、次の自動バックアップで保存する
+  skip.onclick = () => {
+    decide();
+    dialog.close();
+    syncPending = null;
+    sync.markChecked(notice.entry);
+    renderSyncState();
+    toast('読み込みませんでした');
+  };
   // Esc などで閉じたときは「あとで／読み込まない」と同じ
   dialog.onclose = () => { if (notice && !decided) doLater(); };
 
@@ -6638,16 +6652,6 @@ function bindEvents() {
     if (!['restore', 'restore-new'].includes(e.submitter?.value)) return;
     e.preventDefault();
     restoreInspected(e.submitter.value === 'restore-new', e.submitter).catch(fail);
-  });
-  // 読み込まない：知らせの画面の「読み込まない」と同じ。開いた時点の最新までを確認済みにし、自動バックアップを続ける
-  // （「閉じる」は何も決めずに閉じる）
-  $('backup-skip').addEventListener('click', () => {
-    const ack = inspectedBackup?.acknowledge;
-    if (ack) sync.markChecked(ack);
-    syncPending = null;
-    renderSyncState();
-    $('backup-inspect-dialog').close('skip');
-    toast('読み込みませんでした');
   });
   bindDialog('sync-target-dialog', saveSyncTargets);
   $('sync-target-all').addEventListener('click', () => $('sync-target-list').querySelectorAll('input').forEach((x) => { x.checked = true; }));
