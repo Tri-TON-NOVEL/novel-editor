@@ -31,6 +31,7 @@ import { ask, askText, choose, inform } from './dialogs.js';
 import {
   SITES, RUBY_LIMIT, SYMBOLS, ruby, dots, autoIndent, rubyCaretOffset, convert, convertText, countImages,
   miteminToTag, hasMiteminUrl, xLength, fillTemplate, DEFAULT_TEMPLATES, findImages,
+  ownTemplateRefs, templateRefs, fillTemplateRefs, TEMPLATE_REF_LABEL,
   countAlphaNotation, countAlphaImages,
 } from './notation.js';
 import { localFile, WORK_TYPES, TEXT_TYPES, BACKUP_TYPES } from './localfile.js';
@@ -5241,69 +5242,98 @@ function fillSlots(text, values) {
   return String(text || '').replace(SLOT_RE, (m, n) => { const k = slotNo(n); return k in values ? values[k] : m; });
 }
 
-// 差し込み欄に入れる文字を聞く。戻り値：{ '1': '…', … }／null（やめた）
+// ほかの種類のひな型の差し込み欄（％X1％・％活1％。0.97）の元：その種類で今選んでいるひな型（なければ最初のもの）
+function templateRefSource(kind) {
+  const list = templates();
+  return list.find((x) => x.id === $('tpl-' + kind)?.value && x.kind === kind) || list.find((x) => x.kind === kind) || null;
+}
+// ひな型の文で、自分と同じ種類を指す ％X1％ などは ％1％ に直しておく
+const withOwnRefs = (t) => ({ ...t, title: ownTemplateRefs(t.title, t.kind), body: ownTemplateRefs(t.body, t.kind) });
+// 差し込み欄と自動の差し込み文字を入れる
+const fillAll = (text, v, index) => fillTemplate(fillTemplateRefs(fillSlots(text, v), v), project, index);
+
+// 差し込み欄に入れる文字を聞く。戻り値：{ '1': '…', 'x:1': '…', … }／null（やめた）
+// refs：ほかの種類のひな型の差し込み欄（[{ kind, n, key }]）。最初の値はそのひな型の「いつもの内容」
 let templateFill = null;
-function askTemplateSlots(t, slots) {
+function askTemplateSlots(t, slots, refs = []) {
   return new Promise((resolve) => {
     const box = $('template-fill-fields');
     box.replaceChildren();
     const inputs = {};
+    const addField = (key, caption, value) => {
+      const area = Object.assign(document.createElement('textarea'), { rows: 2, value: value || '', spellcheck: false });
+      const label = Object.assign(document.createElement('label'), { className: 'stack' });
+      label.append(document.createTextNode(caption), area);
+      box.append(label);
+      inputs[key] = area;
+    };
     for (const n of slots) {
       const f = t.fields?.[n] || {};
-      const area = Object.assign(document.createElement('textarea'), { rows: 2, value: f.value || '', spellcheck: false });
-      const label = Object.assign(document.createElement('label'), { className: 'stack' });
-      label.append(document.createTextNode(`％${n}％${f.label ? `（${f.label}）` : ''}`), area);
-      box.append(label);
-      inputs[n] = area;
+      addField(n, `％${n}％${f.label ? `（${f.label}）` : ''}`, f.value);
     }
-    const values = () => Object.fromEntries(slots.map((n) => [n, inputs[n].value]));
+    const sources = {};
+    for (const r of refs) {
+      const src = sources[r.kind] ||= templateRefSource(r.kind);
+      const f = src?.fields?.[r.n] || {};
+      const from = src ? `${KIND_LABEL[r.kind]}のひな型「${src.name}」の％${r.n}％` : `${KIND_LABEL[r.kind]}のひな型がありません`;
+      addField(r.key, `％${TEMPLATE_REF_LABEL[r.kind]}${r.n}％（${from}${f.label ? `：${f.label}` : ''}）`, f.value);
+    }
+    const keys = Object.keys(inputs);
+    const values = () => Object.fromEntries(keys.map((k) => [k, inputs[k].value]));
     const preview = () => {
       const v = values();
-      const title = t.kind === 'narou' ? fillTemplate(fillSlots(t.title || '', v), project, epIndex) : '';
-      $('template-fill-preview').textContent = `${title ? `${title}\n――――\n` : ''}${fillTemplate(fillSlots(t.body, v), project, epIndex)}`;
+      const title = t.kind === 'narou' ? fillAll(t.title || '', v, epIndex) : '';
+      $('template-fill-preview').textContent = `${title ? `${title}\n――――\n` : ''}${fillAll(t.body, v, epIndex)}`;
     };
     box.oninput = preview;
     preview();
     $('template-fill-heading').textContent = `ひな型「${t.name}」の差し込み欄`;
     $('template-fill-form').remember.checked = true;
-    templateFill = { resolve, values, t, slots };
+    templateFill = { resolve, values, t, slots, refs, sources };
     const dlg = $('template-fill-dialog');
     dlg.addEventListener('close', () => { if (templateFill?.resolve === resolve) { templateFill = null; resolve(null); } }, { once: true });
     dlg.showModal();
-    inputs[slots[0]]?.focus();
+    inputs[keys[0]]?.focus();
   });
 }
 
 function finishTemplateFill() {
   if (!templateFill) return;
-  const { resolve, values, t, slots } = templateFill;
+  const { resolve, values, t, slots, refs = [], sources = {} } = templateFill;
   templateFill = null;
   const v = values();
-  // 入れた文字を、次に使うときの「いつもの内容」として残す
+  // 入れた文字を、次に使うときの「いつもの内容」として残す。
+  // ％X1％ などは、元のひな型（X のひな型）の ％1％ の「いつもの内容」として残す（次に X のひな型を使うときにも入る）
   if ($('template-fill-form').remember.checked) {
     const list = templates();
-    const i = list.findIndex((x) => x.id === t.id);
-    if (i >= 0) {
+    const put = (id, n, value) => {
+      const i = list.findIndex((x) => x.id === id);
+      if (i < 0) return;
       const fields = { ...(list[i].fields || {}) };
-      for (const n of slots) fields[n] = { ...(fields[n] || {}), value: v[n] };
+      fields[n] = { ...(fields[n] || {}), value };
       list[i] = { ...list[i], fields };
-      saveTemplates(list);
-    }
+    };
+    for (const n of slots) put(t.id, n, v[n]);
+    for (const r of refs) if (sources[r.kind]) put(sources[r.kind].id, r.n, v[r.key]);
+    saveTemplates(list);
   }
   resolve(v);
 }
 
 async function applyTemplate(kind) {
-  const t = templates().find((x) => x.id === $('tpl-' + kind).value);
-  if (!t) { toast('ひな型を選んでください'); return; }
+  const picked = templates().find((x) => x.id === $('tpl-' + kind).value);
+  if (!picked) { toast('ひな型を選んでください'); return; }
+  const t = withOwnRefs(picked);
   // ％1％ などがあれば、先に入れる文字を聞く（自動の差し込み文字 {エピソード名} などは、そのあとで入る）
+  // ％X1％・％活1％ は、ほかの種類のひな型の差し込み欄（0.97）
   const slots = templateSlots(kind === 'narou' ? t.title : '', t.body);
+  const refs = templateRefs(kind === 'narou' ? t.title : '', t.body);
   let v = {};
-  if (slots.length) {
-    v = await askTemplateSlots(t, slots);
+  if (slots.length || refs.length) {
+    v = await askTemplateSlots(t, slots, refs);
     if (!v) return;
   }
-  const fill = (text, index) => fillTemplate(fillSlots(text, v), project, index);
+  const fill = (text, index) => fillAll(text, v, index);
   if (kind === 'foreword' || kind === 'afterword') {
     const area = el[kind];
     if (area.value && !(await ask(`今の${KIND_LABEL[kind]}をひな型で置き換えますか？`))) return;
@@ -5348,7 +5378,8 @@ let templateLastText = null; // 「＋ 差し込み欄を追加」で ％n％ �
 function renderTemplateFieldEditors() {
   const form = $('template-edit-form');
   const box = $('template-fields');
-  const slots = templateSlots(editingTemplate?.kind === 'narou' ? form.title.value : '', form.body.value);
+  const own = (s) => ownTemplateRefs(s, editingTemplate?.kind);
+  const slots = templateSlots(editingTemplate?.kind === 'narou' ? own(form.title.value) : '', own(form.body.value));
   box.replaceChildren();
   if (!slots.length) {
     box.append(Object.assign(document.createElement('p'), { className: 'hint', textContent: '差し込み欄はありません。' }));
@@ -5379,7 +5410,7 @@ function saveEditedTemplate() {
   const form = $('template-edit-form');
   const t = { ...editingTemplate, name: form.name.value.trim() || '無題のひな型', title: form.title.value, body: form.body.value };
   // 差し込み欄は、タイトル・本文に残っている ％n％ の分だけ残す（空の欄は持たない）
-  const slots = templateSlots(t.kind === 'narou' ? t.title : '', t.body);
+  const slots = templateSlots(t.kind === 'narou' ? ownTemplateRefs(t.title, t.kind) : '', ownTemplateRefs(t.body, t.kind));
   const fields = Object.fromEntries(slots.map((n) => [n, templateFieldDraft[n] || {}]).filter(([, f]) => f.label || f.value));
   if (Object.keys(fields).length) t.fields = fields;
   else delete t.fields;

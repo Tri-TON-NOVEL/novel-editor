@@ -240,14 +240,15 @@
                 <div class="menu-list symbol-list" id="symbol-list"></div>
               </details>
               <button type="button" class="tool" data-action="auto-indent" data-max-tool="indent" title="段落の先頭に全角スペースを入れる">字下げ</button>
-              <button type="button" class="tool" data-find="body" data-max-tool="find" title="本文内を検索する">検索</button>
-              <button type="button" class="tool" data-action="replace" data-max-tool="replace" title="文字列をまとめて置き換える">置換</button>
               <details class="menu" id="image-menu" data-max-tool="image-list">
                 <summary class="tool" title="本文にある画像の一覧（押すとみてみんのページが開きます）">画像 <span class="badge" id="image-count">0</span></summary>
                 <div class="menu-list image-list" id="image-list"></div>
               </details>
               <span class="spacer"></span>
               <button type="button" class="tool max-btn" data-max="body" aria-label="本文を最大化" title="最大化">⤢</button>
+              <!-- 0.97：検索・置換は、コピー・貼り付けなどと同じ右側のまとまりに置く -->
+              <button type="button" class="tool" data-find="body" data-max-tool="find" title="本文内を検索する">検索</button>
+              <button type="button" class="tool" data-action="replace" data-max-tool="replace" title="文字列をまとめて置き換える">置換</button>
               <button type="button" class="tool selall-btn" data-selall="body" data-max-tool="select-all">全て選択</button>
               <button type="button" class="copy" data-copy="body" data-max-tool="copy">コピー</button>
               <button type="button" class="tool paste-btn" data-paste="body" data-max-tool="paste" title="クリップボードの文字を、カーソルの位置へ貼り付けます">貼り付け</button>
@@ -1173,6 +1174,7 @@
         <button type="button" class="tool" id="template-add-field">＋ 差し込み欄を追加</button>
       </div>
       <div id="template-fields"></div>
+      <p class="hint">ほかのひな型の差し込み欄も使えます：<code>％X1％</code>（X のひな型の ％1％）、<code>％活1％</code>（活動報告のひな型の ％1％）。使うときは、活動報告タブでそれぞれ選んでいるひな型の内容が入ります。</p>
     </div>
     <div class="dialog-foot">
       <button type="button" value="cancel">キャンセル</button>

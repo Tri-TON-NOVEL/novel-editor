@@ -212,6 +212,40 @@ export function fillTemplate(text, project, index) {
   return text.replace(/\{[^{}\n]+\}/g, (m) => (m in values ? values[m] : m));
 }
 
+// ---- ほかの種類のひな型の差し込み欄を使う（0.97） ----
+// ％X1％ … X のひな型の ％1％、％活1％ … 活動報告のひな型の ％1％（半角 % も、全角の数字も可）。
+// 使うときの値の名前は 'x:1'・'narou:1'。自分と同じ種類を指すもの（X のひな型の ％X1％）は、自分の ％1％ と同じ
+const TEMPLATE_REF_RE = /[%％](X|x|Ｘ|ｘ|活)([0-9０-９]+)[%％]/g;
+const TEMPLATE_REF_KIND = { X: 'x', x: 'x', Ｘ: 'x', ｘ: 'x', 活: 'narou' };
+export const TEMPLATE_REF_LABEL = { x: 'X', narou: '活' };
+const toHalfNo = (s) => String(Number(String(s).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))));
+
+// 自分と同じ種類を指すもの（％X1％ を X のひな型に書いたなど）を ％1％ に直す
+export function ownTemplateRefs(text, kind) {
+  return String(text || '').replace(TEMPLATE_REF_RE, (m, k, n) => (TEMPLATE_REF_KIND[k] === kind ? `％${toHalfNo(n)}％` : m));
+}
+
+// 文に出てくる、ほかの種類のひな型の差し込み欄：[{ kind, n, key }]（種類・番号の順）
+export function templateRefs(...texts) {
+  const map = new Map();
+  for (const t of texts) {
+    for (const m of String(t || '').matchAll(TEMPLATE_REF_RE)) {
+      const kind = TEMPLATE_REF_KIND[m[1]];
+      const n = toHalfNo(m[2]);
+      map.set(`${kind}:${n}`, { kind, n, key: `${kind}:${n}` });
+    }
+  }
+  return [...map.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.n - b.n);
+}
+
+// ％X1％ などを、values（{ 'x:1': '…' }）の文字に置き換える。値がないものはそのまま
+export function fillTemplateRefs(text, values) {
+  return String(text || '').replace(TEMPLATE_REF_RE, (m, k, n) => {
+    const key = `${TEMPLATE_REF_KIND[k]}:${toHalfNo(n)}`;
+    return key in (values || {}) ? values[key] : m;
+  });
+}
+
 export const DEFAULT_TEMPLATES = [
   {
     id: 'default-x',
