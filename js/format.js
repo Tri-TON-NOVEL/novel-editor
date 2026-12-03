@@ -11,8 +11,10 @@
 //   memos: [{ id, title, body }]（作品全体のメモ。タブで切り替える。1つ以上）,
 //   projectMemo（1つ目のメモの本文の写し。前の版で読んでも1つ目のメモが残るように）,
 //   outlineRest（全体プロットの「以降」。どの章にも結び付けない、これから先のプロット：0.97）,
+//   story（ストーリー構成：0.97。形は story.js）,
 //   chapters: [{ id, title, plot, order, level }],                章（全体プロットの章と同じもの）。
 //               level（v4）：1＝大見出し、2＝小見出し（カクヨムだけの作品で使う。ほかの作品ではどちらも「章」として扱う）。並びは1列のまま
+//               toc（0.97）：true＝エピソードがなくても目次に出す（目次から足した章・「目次に表示」にチェックした章）。ないときは、エピソードがある章だけ目次に出す
 //   episodes: [{
 //     id, chapterId（null＝未分類。部の id も可）, order,
 //     drafts: { narou: { title, foreword, body, afterword }, kakuyomu: { ... }, alpha: { ... } },  サイト別原稿（エディション）
@@ -29,6 +31,7 @@
 // }
 // 旧形式は、このファイル内の補完処理で現在の形式へ移行する。
 import { normalizeForeshadows } from './foreshadow.js';
+import { newStory, normalizeStory } from './story.js';
 import { SITE_KEYS, SITES } from './sites/index.js';
 export { SITE_KEYS };
 
@@ -92,6 +95,7 @@ export function newProject(content = {}) {
     shortStory: false,
     synopsis: '',
     outlineRest: '', // 0.97：全体プロットの「以降」
+    story: newStory(), // 0.97：ストーリー構成（地域・出来事・年表・章のまとまり）
     projectMemo: '',
     episodes: [newEpisode({ chapterId: first.id })],
     chapters: [first],
@@ -273,6 +277,7 @@ export function normalize(p) {
   project.world = normalizeTable(p.world, base.world);
   project.characters = normalizeTable(p.characters, base.characters);
   project.foreshadows = normalizeForeshadows(p.foreshadows);
+  project.story = normalizeStory(p.story); // 0.97：ストーリー構成（前の版のデータにはない）
   return project;
 }
 

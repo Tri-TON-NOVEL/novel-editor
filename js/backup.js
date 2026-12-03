@@ -1,5 +1,6 @@
 // 全体バックアップ：端末内のすべての作品・ひな型・設定を1つのファイルにまとめる
 import { db, meta, prefs, versions } from './db.js';
+import { isEmptyStory } from './story.js';
 import {
   normalize, newProject, makeId, draftOf, SCHEMA_VERSION, SITE_KEYS, PROJECT_INFO_KEYS, LEGACY_SITES,
   missingSites, keepLocalDrafts, keepLocalProjectInfo, keepChapterLevels,
@@ -311,6 +312,7 @@ function projectMaterials(p) {
     foreshadows: clone(n.foreshadows),
     chapters: clone(n.chapters),
     outlineRest: n.outlineRest || '', // 0.97：全体プロットの「以降」
+    story: clone(n.story), // 0.97：ストーリー構成
     world: clone(n.world),
     characters: clone(n.characters),
     createdAt: n.createdAt,
@@ -787,6 +789,7 @@ export function materialsSignature(p) {
   const { createdAt, updatedAt, ...rest } = projectMaterials(p);
   // 全体プロットの「以降」（0.97）が空なら印に入れない（版を上げただけで、全部の作品の資料を送り直さないように）
   if (!rest.outlineRest) delete rest.outlineRest;
+  if (isEmptyStory(rest.story)) delete rest.story; // ストーリー構成（0.97）も、使っていなければ印に入れない
   return signatureOf(JSON.stringify(rest));
 }
 

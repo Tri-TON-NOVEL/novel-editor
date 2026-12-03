@@ -1,6 +1,6 @@
 // オフラインでも起動できるよう、アプリ本体をキャッシュする。
 // ファイルを更新したら VERSION を上げる。
-const VERSION = 'v206';
+const VERSION = 'v208';
 const CACHE = 'novel-editor-' + VERSION;
 const SHELL = [
   './',
@@ -19,6 +19,8 @@ const SHELL = [
   'js/format.js',
   'js/foreshadow.js',
   'js/foreshadowui.js',
+  'js/story.js',
+  'js/storyui.js',
   'js/bodyhighlight.js',
   'js/crosssearch.js',
   'js/crosssearchui.js',

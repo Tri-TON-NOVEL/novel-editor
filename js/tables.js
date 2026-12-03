@@ -803,6 +803,31 @@ export function chapterList(container, getChapters, ops) {
       render();
     };
 
+    // 好きな位置へ移す（0.97）。↑↓で1つずつ動かすより早い。プロットだけの章を並べ替えるとき用
+    const moveTo = h('select', { className: 'chapter-move' });
+    moveTo.setAttribute('aria-label', 'この章を移す位置');
+    moveTo.append(new Option('移動…', ''));
+    if (current > 0) moveTo.append(new Option('先頭へ', '0'));
+    chapters.forEach((c, k) => {
+      if (k === current || k === current - 1) return;
+      moveTo.append(new Option(`「${chapterName(c)}」の後へ`, String(k < current ? k + 1 : k)));
+    });
+    moveTo.disabled = moveTo.options.length < 2;
+    moveTo.addEventListener('change', () => {
+      if (moveTo.value === '' || !ops.moveChapterTo?.(ch, Number(moveTo.value))) return;
+      current = getChapters().indexOf(ch);
+      render();
+    });
+
+    // 目次に表示（0.97）：エピソードがない章も目次に出す。エピソードがある章はいつも出る
+    let tocBox = null;
+    if (ops.toc) {
+      const n = ops.episodeCount(ch);
+      const box = h('input', { type: 'checkbox', checked: n > 0 || ops.toc.get(ch), disabled: n > 0 });
+      box.addEventListener('change', () => { ops.toc.set(ch, box.checked); });
+      tocBox = h('label', { className: 'check toc-check', title: n > 0 ? 'エピソードがある章は、いつも目次に出ます' : 'チェックすると、エピソードがなくても目次に出ます' }, box, '目次に表示');
+    }
+
     const title = h('input', { type: 'text', className: 'chapter-title', value: ch.title, placeholder: '章タイトル', autocomplete: 'off' });
     title.setAttribute('aria-label', '章タイトル');
     title.addEventListener('input', () => {
@@ -824,6 +849,8 @@ export function chapterList(container, getChapters, ops) {
         btn('＋ 章を追加', add),
         btn('↑', () => move(-1)),
         btn('↓', () => move(1)),
+        moveTo,
+        ...(tocBox ? [tocBox] : []),
         btn('削除', remove, 'tool danger')),
       h('div', { className: 'field-head' },
         h('label', { textContent: '章タイトル' }),

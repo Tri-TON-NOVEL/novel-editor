@@ -1,0 +1,191 @@
+// ストーリー構成（0.97）のデータ。
+// 地域ごとに流れを書き（areas）、区切った「出来事」（pieces）を年表の行（row：時期）に並べ、
+// 章（chapters）にまとめて全体プロットの章へ写す。
+//
+// project.story = {
+//   areas:    [{ id, name }],                          地域（並びは配列の順）
+//   pieces:   [{ id, areaId, text, row }],             出来事。同じ地域の中の順番は配列の順。row は年表の行（0から）
+//   rows:     [ '行の名前', ... ],                       年表の行の名前（空でもよい）。長さは「いちばん下の出来事の行＋1」以上
+//   chapters: [{ id, title, pieceIds: [], chapterId }], 章のまとまり。chapterId は写した先の全体プロットの章（なければ null）
+// }
+// 前の版のデータには story がない → 空のストーリー構成になる。前の版で開いても、項目が残るだけで壊れない
+import { makeId } from './format.js';
+
+export function newStory() {
+  return { areas: [], pieces: [], rows: [], chapters: [] };
+}
+
+const str = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v));
+const rowOf = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+
+export function normalizeStory(s) {
+  if (!s || typeof s !== 'object') return newStory();
+  const areas = (Array.isArray(s.areas) ? s.areas : [])
+    .filter((a) => a && typeof a === 'object')
+    .map((a) => ({ ...a, id: str(a.id) || makeId(), name: str(a.name) }));
+  const areaIds = new Set(areas.map((a) => a.id));
+  const pieces = (Array.isArray(s.pieces) ? s.pieces : [])
+    .filter((p) => p && typeof p === 'object' && areaIds.has(p.areaId))
+    .map((p) => ({ ...p, id: str(p.id) || makeId(), text: str(p.text), row: rowOf(p.row) }));
+  // 地域があるのに出来事がないときは、書き始められるよう空の出来事を1つ置く
+  for (const a of areas) if (!pieces.some((p) => p.areaId === a.id)) pieces.push(newPiece(a.id, 0));
+  const pieceIds = new Set(pieces.map((p) => p.id));
+  const rows = (Array.isArray(s.rows) ? s.rows : []).map(str);
+  fillRows({ pieces, rows });
+  const chapters = (Array.isArray(s.chapters) ? s.chapters : [])
+    .filter((c) => c && typeof c === 'object')
+    .map((c) => ({
+      ...c,
+      id: str(c.id) || makeId(),
+      title: str(c.title),
+      pieceIds: [...new Set((Array.isArray(c.pieceIds) ? c.pieceIds : []).filter((id) => pieceIds.has(id)))],
+      chapterId: c.chapterId ? str(c.chapterId) : null,
+    }));
+  return { ...s, areas, pieces, rows, chapters };
+}
+
+export function isEmptyStory(s) {
+  return !s || (!(s.areas || []).length && !(s.chapters || []).length && !(s.rows || []).some(Boolean));
+}
+
+function newPiece(areaId, row, text = '') {
+  return { id: makeId(), areaId, text, row };
+}
+
+// 行の名前の配列を、いちばん下の出来事の行まで伸ばす
+function fillRows(s) {
+  const max = s.pieces.reduce((m, p) => Math.max(m, p.row), -1);
+  while (s.rows.length < max + 1) s.rows.push('');
+}
+
+export const areaPieces = (s, areaId) => s.pieces.filter((p) => p.areaId === areaId);
+
+export function addArea(s, name = '') {
+  const area = { id: makeId(), name };
+  s.areas.push(area);
+  s.pieces.push(newPiece(area.id, 0));
+  fillRows(s);
+  return area;
+}
+
+// 地域を消す。その地域の出来事も消え、章のまとまりからも外れる
+export function removeArea(s, areaId) {
+  const gone = new Set(areaPieces(s, areaId).map((p) => p.id));
+  s.areas = s.areas.filter((a) => a.id !== areaId);
+  s.pieces = s.pieces.filter((p) => p.areaId !== areaId);
+  for (const c of s.chapters) c.pieceIds = c.pieceIds.filter((id) => !gone.has(id));
+}
+
+export function moveArea(s, areaId, delta) {
+  const i = s.areas.findIndex((a) => a.id === areaId);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= s.areas.length) return false;
+  [s.areas[i], s.areas[j]] = [s.areas[j], s.areas[i]];
+  return true;
+}
+
+// 出来事を at 文字目で2つに分ける。後ろの半分は次の行に置き、同じ章のまとまりにも続けて入れる
+export function splitPiece(s, pieceId, at) {
+  const i = s.pieces.findIndex((p) => p.id === pieceId);
+  if (i < 0) return null;
+  const p = s.pieces[i];
+  const before = p.text.slice(0, at).replace(/\n+$/, '');
+  const after = p.text.slice(at).replace(/^\n+/, '');
+  p.text = before;
+  const next = newPiece(p.areaId, p.row + 1, after);
+  s.pieces.splice(i + 1, 0, next);
+  for (const c of s.chapters) {
+    const k = c.pieceIds.indexOf(p.id);
+    if (k >= 0) c.pieceIds.splice(k + 1, 0, next.id);
+  }
+  fillRows(s);
+  return next;
+}
+
+// 同じ地域の次の出来事を、この出来事の後ろにつなげる（区切りを消す）
+export function mergeWithNext(s, pieceId) {
+  const p = s.pieces.find((x) => x.id === pieceId);
+  if (!p) return false;
+  const list = areaPieces(s, p.areaId);
+  const next = list[list.indexOf(p) + 1];
+  if (!next) return false;
+  p.text = [p.text, next.text].filter(Boolean).join('\n');
+  s.pieces.splice(s.pieces.indexOf(next), 1);
+  for (const c of s.chapters) {
+    const k = c.pieceIds.indexOf(next.id);
+    if (k < 0) continue;
+    if (c.pieceIds.includes(p.id)) c.pieceIds.splice(k, 1); else c.pieceIds[k] = p.id;
+  }
+  return true;
+}
+
+// 年表：出来事を上下の行へ動かす（いちばん下より下へ動かすと、行が1つ増える）
+export function moveRow(s, pieceId, delta) {
+  const p = s.pieces.find((x) => x.id === pieceId);
+  if (!p || p.row + delta < 0) return false;
+  p.row += delta;
+  fillRows(s);
+  return true;
+}
+
+// k 行目の前に空の行を入れる（k 行目から下の出来事は1つずつ下がる）
+export function insertRow(s, k) {
+  s.rows.splice(k, 0, '');
+  for (const p of s.pieces) if (p.row >= k) p.row += 1;
+}
+
+// 出来事のない行を消す（下の出来事は1つずつ上がる）
+export function removeRow(s, k) {
+  if (s.pieces.some((p) => p.row === k)) return false;
+  s.rows.splice(k, 1);
+  for (const p of s.pieces) if (p.row > k) p.row -= 1;
+  return true;
+}
+
+// 年表の表：[{ row, label, cells: { 地域id: [出来事] } }]。同じ地域・同じ行の出来事は、地域の中の順に並べる
+export function timeline(s) {
+  const n = Math.max(s.rows.length, s.pieces.reduce((m, p) => Math.max(m, p.row + 1), 0));
+  const out = [];
+  for (let r = 0; r < n; r++) {
+    const cells = Object.fromEntries(s.areas.map((a) => [a.id, []]));
+    out.push({ row: r, label: s.rows[r] || '', cells });
+  }
+  for (const p of s.pieces) out[p.row]?.cells[p.areaId]?.push(p);
+  return out;
+}
+
+export const rowName = (s, r) => (s.rows[r] ? `「${s.rows[r]}」` : `${r + 1}行目`);
+
+// 出来事 → 入っている章のまとまり
+export function pieceChapters(s) {
+  const m = new Map();
+  for (const c of s.chapters) for (const id of c.pieceIds) m.set(id, [...(m.get(id) || []), c]);
+  return m;
+}
+
+// 年表の順（行→地域の並び→地域の中の順）に並べる。章を作るときの最初の並び
+export function inTimelineOrder(s, ids) {
+  const want = new Set(ids);
+  const areaPos = new Map(s.areas.map((a, i) => [a.id, i]));
+  return s.pieces
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => want.has(p.id))
+    .sort((a, b) => a.p.row - b.p.row || areaPos.get(a.p.areaId) - areaPos.get(b.p.areaId) || a.i - b.i)
+    .map(({ p }) => p.id);
+}
+
+export function addChapterGroup(s, title, pieceIds) {
+  const c = { id: makeId(), title, pieceIds: inTimelineOrder(s, pieceIds), chapterId: null };
+  s.chapters.push(c);
+  return c;
+}
+
+// 全体プロットの章へ写す文章：出来事ごとに【地域・行】の見出しを付けて、空行で区切る
+export function chapterPlotText(s, c) {
+  const byId = new Map(s.pieces.map((p) => [p.id, p]));
+  const areaName = new Map(s.areas.map((a) => [a.id, a.name || '（無名の地域）']));
+  return c.pieceIds.map((id) => byId.get(id)).filter(Boolean).map((p) => {
+    const when = s.rows[p.row] ? `・${s.rows[p.row]}` : '';
+    return `【${areaName.get(p.areaId)}${when}】\n${p.text.trim()}`;
+  }).join('\n\n');
+}

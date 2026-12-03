@@ -24,6 +24,8 @@ import {
 import * as sync from './sync.js';
 import { initImport } from './importui.js';
 import { initForeshadow } from './foreshadowui.js';
+import { initStory } from './storyui.js';
+import { isEmptyStory } from './story.js';
 import { initCrossSearch } from './crosssearchui.js';
 import { stampEpisodeNo } from './foreshadow.js';
 import { decodeText } from './importer.js';
@@ -68,9 +70,10 @@ let project = null;     // 編集中の作品
 let epIndex = 0;        // 編集中のエピソード
 let view = 'episode';   // VIEWS のいずれか
 // 活動報告はエピソードの画面の中（「活動報告」タブ）。6.0 より前は独立した画面だった
-const VIEWS = ['episode', 'synopsis', 'outline', 'world', 'characters', 'project-memo', 'foreshadows', 'search'];
+const VIEWS = ['episode', 'synopsis', 'outline', 'story', 'world', 'characters', 'project-memo', 'foreshadows', 'search'];
 let fsUI = null;        // 伏線の画面（initForeshadow）
 let csUI = null;        // 串刺し検索の画面（initCrossSearch。0.74）
+let stUI = null;        // ストーリー構成の画面（initStory。0.97）
 let bodyHL = null;      // 本文の画像の書き方に色を付ける（attachImageHighlight）
 let fileHandle = null;  // 開いている／保存したローカルファイル（Chrome・Edge のみ）
 let saveTimer = null;
@@ -278,7 +281,7 @@ function isEmptyProject(p) {
   const e = p.episodes[0];
   const er = e.report || {};
   return !p.title && !p.synopsis && !p.projectMemo && !(p.memos || []).some((m) => m.body) && !(p.foreshadows || []).length && !r.x && !r.narouTitle && !r.narouBody
-    && !p.chapters.some((c) => c.plot) && !p.outlineRest && !p.world.items.length && !p.characters.items.length
+    && !p.chapters.some((c) => c.plot) && !p.outlineRest && isEmptyStory(p.story) && !p.world.items.length && !p.characters.items.length
     && p.episodes.length === 1 && !e.plot && !e.freeMemo && !er.x && !er.narouTitle && !er.narouBody
     && SITE_KEYS.every((s) => DRAFT_FIELDS.every((f) => !draftOf(e, s)[f]));
 }
@@ -621,6 +624,20 @@ function episodeGroups() {
 
 const episodeCountIn = (ch) => project.episodes.filter((e) => e.chapterId === ch.id).length;
 
+// 目次に出す章（0.97）：エピソードがある章と、「目次に表示」にチェックした章（ch.toc）。
+// 全体プロットで足しただけの章は、エピソードを入れるかチェックするまで目次に出さない。
+// 大見出しは、自分か、次の大見出しまでの小見出しのどれかが出るなら出す
+function visibleChapterIds() {
+  const used = new Set(project.episodes.map((e) => e.chapterId));
+  const shown = new Set(project.chapters.filter((c) => c.toc || used.has(c.id)).map((c) => c.id));
+  let part = null;
+  for (const c of project.chapters) {
+    if (levelOf(c) === 1) part = c;
+    else if (part && shown.has(c.id)) shown.add(part.id);
+  }
+  return shown;
+}
+
 function collapsedSet() {
   return new Set(prefs.get('collapsed:' + project.id, []));
 }
@@ -647,6 +664,7 @@ function chapterMenu(ch) {
     ['up', `↑ ${kind}を上へ`],
     ['down', `↓ ${kind}を下へ`],
     ...(usesHeadings() ? [['level', levelOf(ch) === 1 ? '小見出しにする' : '大見出しにする']] : []),
+    ...(ch.toc && !episodeCountIn(ch) ? [['hide', '目次に出さない']] : []),
     ['delete', `${kind}を削除…`],
   ];
   for (const [act, text] of items) {
@@ -793,7 +811,8 @@ function renderEpisodeList() {
   const groups = episodeGroups();
   // 章あり＋降順では、章の中だけでなく章自体も逆順にする。未分類は常に最後に置く。
   const uncategorized = groups.find((g) => !g.chapter);
-  const chapterGroups = groups.filter((g) => g.chapter);
+  const shown = visibleChapterIds();
+  const chapterGroups = groups.filter((g) => g.chapter && shown.has(g.chapter.id));
   if (epSort.dir === 'desc') chapterGroups.reverse();
   // 大見出し（カクヨムだけの作品）：大見出しのあとの小見出しは字下げして出す。大見出しを折りたたむと、次の大見出しまでの小見出しも隠す（昇順のときだけ）
   const nested = epSort.dir !== 'desc' && project.chapters.some((c) => levelOf(c) === 1);
@@ -801,8 +820,8 @@ function renderEpisodeList() {
   let partClosed = false;
   for (const g of [...chapterGroups, uncategorized].filter(Boolean)) {
     const key = g.chapter ? g.chapter.id : UNCAT;
-    // 未分類は、中身があるときか、章が1つもないときに出す
-    if (!g.chapter && !g.indexes.length && project.chapters.length) continue;
+    // 未分類は、中身があるときか、目次に出す章が1つもないときに出す
+    if (!g.chapter && !g.indexes.length && chapterGroups.length) continue;
     const isPart = !!g.chapter && levelOf(g.chapter) === 1;
     if (isPart) { inPart = nested; partClosed = false; }
     if (!g.chapter) { inPart = false; partClosed = false; }
@@ -837,8 +856,9 @@ function renderEpisodeList() {
 
 // --- 章の操作（目次と全体プロットで共通） ---
 
-function addChapter(afterIndex = project.chapters.length - 1, title = '') {
-  const ch = format.newChapter({ title });
+// toc：目次から足した章は、エピソードがなくても目次に出す（全体プロットから足した章は出さない）
+function addChapter(afterIndex = project.chapters.length - 1, title = '', { toc = false } = {}) {
+  const ch = format.newChapter({ title, ...(toc ? { toc: true } : {}) });
   project.chapters.splice(afterIndex + 1, 0, ch);
   normalizeOrder();
   changed();
@@ -846,10 +866,13 @@ function addChapter(afterIndex = project.chapters.length - 1, title = '') {
   return ch;
 }
 
+// 目次の「＋章」：目次に出ている最後の章のすぐあとに足す（全体プロットだけにある先の章より前に置く）
 async function addChapterFromList() {
-  const title = await askText('新しい章の名前', `第${project.chapters.length + 1}章`);
+  const shown = visibleChapterIds();
+  const title = await askText('新しい章の名前', `第${shown.size + 1}章`);
   if (title === null) return;
-  addChapter(project.chapters.length - 1, title.trim());
+  const last = project.chapters.findLastIndex((c) => shown.has(c.id));
+  addChapter(last, title.trim(), { toc: true });
   toast(`章「${title.trim() || '（無題の章）'}」を追加しました`);
 }
 
@@ -870,6 +893,39 @@ function moveChapter(ch, delta) {
   changed();
   renderEpisodeList();
   return true;
+}
+
+// 章を指定の位置（並べ替えたあとの位置）へ移す（全体プロットの「移動」、目次の上へ・下へ）
+function moveChapterTo(ch, to) {
+  const i = project.chapters.indexOf(ch);
+  if (i < 0 || to < 0 || to >= project.chapters.length || to === i) return false;
+  project.chapters.splice(i, 1);
+  project.chapters.splice(to, 0, ch);
+  normalizeOrder();
+  changed();
+  renderEpisodeList();
+  return true;
+}
+
+// 目次の上へ・下へ：目次に出ていない章は飛ばして、目次で見えている隣の章と入れ替わる位置へ
+function moveChapterInList(ch, delta) {
+  const shown = visibleChapterIds();
+  const i = project.chapters.indexOf(ch);
+  for (let j = i + delta; j >= 0 && j < project.chapters.length; j += delta) {
+    if (shown.has(project.chapters[j].id)) {
+      moveChapterTo(ch, j);
+      if (view === 'outline') outline.render();
+      return true;
+    }
+  }
+  return false;
+}
+
+function setChapterToc(ch, on) {
+  if (on) ch.toc = true; else delete ch.toc;
+  changed();
+  renderEpisodeList();
+  if (view === 'outline') outline.render();
 }
 
 // 章を消しても、所属していたエピソードは消さずに未分類へ移す
@@ -895,8 +951,9 @@ function chapterAction(act, chapterId) {
   else if (act === 'rename') renameChapter(ch);
   else if (act === 'copy-title') copyTitle(ch.title, `${chapterKind(ch)}のタイトル`);
   else if (act === 'plot') { outline.select(ch.id); setView('outline'); }
-  else if (act === 'up') moveChapter(ch, -1);
-  else if (act === 'down') moveChapter(ch, 1);
+  else if (act === 'up') moveChapterInList(ch, -1);
+  else if (act === 'down') moveChapterInList(ch, 1);
+  else if (act === 'hide') { setChapterToc(ch, false); toast(`「${chapterName(ch)}」を目次に出さないようにしました（全体プロットの「目次に表示」で戻せます）`); }
   else if (act === 'level' && usesHeadings()) setChapterLevel(ch, ch.level === 1 ? 2 : 1);
   else if (act === 'delete') removeChapter(ch);
 }
@@ -1052,6 +1109,7 @@ function setView(next) {
   for (const v of VIEWS) $('view-' + v).hidden = v !== view;
   document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
   if (view === 'outline') outline.render();
+  if (view === 'story') stUI?.render();
   if (view === 'world') worldTable.render();
   if (view === 'characters') characterTable.render();
   if (view === 'foreshadows') fsUI?.renderList();
@@ -1071,6 +1129,7 @@ function showProject(p, handle = null) {
   if (project?.id !== p.id && epSearch) { epSearch = ''; $('ep-search').value = ''; } // 作品を替えたら検索を消す
   if (project?.id !== p.id) fsUI?.reset(); // 伏線の編集中の欄も消す
   if (project?.id !== p.id) csUI?.reset(); // 串刺し検索の結果も消す
+  if (project?.id !== p.id) stUI?.reset(); // ストーリー構成で選んでいた地域・出来事も消す
   // v3 までの作品を初めて開いたときは、移行する前の状態を作品全体のバックアップ版に残す（v4）
   if (p && !Array.isArray(p.sites) && p.id) savePreMigrationVersion(p).catch(() => {});
   project = normalize(p);
@@ -1328,7 +1387,7 @@ function runNewItem() {
   const pos = form.position.value;
   if (newItemKind === 'chapter') {
     const after = pos === 'first' ? -1 : Number(pos.slice(6));
-    addChapter(after, title);
+    addChapter(after, title, { toc: true });
     toast(`章「${title || '（無題の章）'}」を登録しました`);
     return;
   }
@@ -4672,6 +4731,8 @@ const outline = chapterList($('chapters'), () => project.chapters, {
   onChange: (what) => { changed(); if (what?.chapterTitle) renderEpisodeList(); },
   addChapter: (afterIndex) => addChapter(afterIndex),
   moveChapter: (ch, d) => moveChapter(ch, d),
+  moveChapterTo: (ch, to) => moveChapterTo(ch, to),
+  toc: { get: (ch) => !!ch.toc, set: (ch, on) => setChapterToc(ch, on), shown: (ch) => visibleChapterIds().has(ch.id) },
   removeChapter: (ch) => removeChapter(ch),
   episodeCount: (ch) => episodeCountIn(ch),
   find: (target, label) => openFind(target, label),
@@ -4719,6 +4780,17 @@ csUI = initCrossSearch({
   prefs,
   getProject: () => project,
   openHit: (ref, first) => openSearchHit(ref, first),
+});
+
+// ストーリー構成（0.97）：地域ごとに書いた流れを年表に並べ、章にまとめて全体プロットへ写す
+stUI = initStory({
+  container: $('story'),
+  prefs, ask, askText, toast,
+  getProject: () => project,
+  changed: () => changed(),
+  chapterName: (ch) => chapterName(ch),
+  addOutlineChapter: (title) => addChapter(project.chapters.length - 1, title),
+  outlineChanged: () => { renderEpisodeList(); if (view === 'outline') outline.render(); },
 });
 
 // 入力欄の中の文字を選んで見せる（1行の欄は、その欄までスクロールするだけ）
@@ -5816,6 +5888,7 @@ const UI_TARGETS = {
   'editor.links': () => $('links-menu'),
   'novel.synopsis': () => document.querySelector('.nav-item[data-view="synopsis"]'),
   'novel.outline': () => document.querySelector('.nav-item[data-view="outline"]'),
+  'novel.story': () => document.querySelector('.nav-item[data-view="story"]'),
   'novel.world': () => document.querySelector('.nav-item[data-view="world"]'),
   'novel.characters': () => document.querySelector('.nav-item[data-view="characters"]'),
   'novel.project-memo': () => document.querySelector('.nav-item[data-view="project-memo"]'),
@@ -5884,7 +5957,7 @@ function applyUiPrefs() {
 }
 
 // 左の作品情報メニューは、利用者が決めた順番を環境設定として保存する。
-const PROJECT_NAV_DEFAULT = ['synopsis', 'outline', 'world', 'characters', 'project-memo', 'foreshadows', 'search'];
+const PROJECT_NAV_DEFAULT = ['synopsis', 'outline', 'story', 'world', 'characters', 'project-memo', 'foreshadows', 'search'];
 function applyProjectNavOrder() {
   const box = $('project-nav');
   const saved = prefs.get('nav.projectOrder', []);

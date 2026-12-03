@@ -84,6 +84,7 @@
       <div class="project-nav" id="project-nav">
         <button type="button" class="nav-item" draggable="true" data-view="synopsis">あらすじ</button>
         <button type="button" class="nav-item" draggable="true" data-view="outline">全体プロット</button>
+        <button type="button" class="nav-item" draggable="true" data-view="story">ストーリー構成</button>
         <button type="button" class="nav-item" draggable="true" data-view="world">世界観・用語</button>
         <button type="button" class="nav-item" draggable="true" data-view="characters">登場人物</button>
         <button type="button" class="nav-item" draggable="true" data-view="project-memo">メモ</button>
@@ -416,6 +417,12 @@
     <section class="view" id="view-outline" hidden>
       <h1 class="view-title">全体プロット</h1>
       <div class="chapter-editor" id="chapters"></div>
+    </section>
+
+    <!-- ストーリー構成（0.97）：地域ごとに書く → 年表 → 章にまとめて全体プロットへ -->
+    <section class="view" id="view-story" hidden>
+      <h1 class="view-title">ストーリー構成</h1>
+      <div class="story" id="story"></div>
     </section>
 
     <!-- 設定（分類つきの表） -->
@@ -1263,6 +1270,7 @@
       <legend>小説全体（目次）</legend>
       <label><input type="checkbox" data-ui="novel.synopsis"> あらすじ</label>
       <label><input type="checkbox" data-ui="novel.outline"> 全体プロット</label>
+      <label><input type="checkbox" data-ui="novel.story"> ストーリー構成</label>
       <label><input type="checkbox" data-ui="novel.world"> 世界観・用語</label>
       <label><input type="checkbox" data-ui="novel.characters"> 登場人物</label>
       <label><input type="checkbox" data-ui="novel.project-memo"> メモ</label>
