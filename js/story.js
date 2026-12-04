@@ -183,9 +183,94 @@ export function addChapterGroup(s, title, pieceIds) {
 // 全体プロットの章へ写す文章：出来事ごとに【地域・行】の見出しを付けて、空行で区切る
 export function chapterPlotText(s, c) {
   const byId = new Map(s.pieces.map((p) => [p.id, p]));
-  const areaName = new Map(s.areas.map((a) => [a.id, a.name || '（無名の地域）']));
+  const areaName = new Map(s.areas.map((a) => [a.id, a.name || '（名前なし）']));
   return c.pieceIds.map((id) => byId.get(id)).filter(Boolean).map((p) => {
     const when = s.rows[p.row] ? `・${s.rows[p.row]}` : '';
     return `【${areaName.get(p.areaId)}${when}】\n${p.text.trim()}`;
   }).join('\n\n');
+}
+
+// ---------- 項目（出来事）の挿入・削除・移動（0.97 追加） ----------
+
+// 項目を、その列（場面・人物・地域等）の中で行の順になる位置へ置き直す。before を渡すとその項目の前に置く
+export function placePiece(s, pieceId, areaId, row, beforeId = null) {
+  const p = s.pieces.find((x) => x.id === pieceId);
+  if (!p || !s.areas.some((a) => a.id === areaId)) return false;
+  const fromArea = p.areaId;
+  s.pieces.splice(s.pieces.indexOf(p), 1);
+  p.areaId = areaId;
+  p.row = rowOf(row);
+  let at = beforeId ? s.pieces.findIndex((x) => x.id === beforeId) : -1;
+  if (at < 0) {
+    const same = s.pieces.map((x, i) => ({ x, i })).filter(({ x }) => x.areaId === areaId);
+    const later = same.find(({ x }) => x.row > p.row);
+    at = later ? later.i : same.length ? same[same.length - 1].i + 1 : s.pieces.length;
+  }
+  s.pieces.splice(at, 0, p);
+  keepOnePiece(s, fromArea);
+  fillRows(s);
+  return true;
+}
+
+// どの列にも、書き始められるよう項目を1つは残す
+function keepOnePiece(s, areaId) {
+  if (s.areas.some((a) => a.id === areaId) && !s.pieces.some((p) => p.areaId === areaId)) s.pieces.push(newPiece(areaId, 0));
+}
+
+// 空の項目を入れる。after を渡すとそのすぐ後ろ（同じ列）、渡さなければ行の順の位置
+export function insertPiece(s, areaId, row, afterId = null) {
+  const p = newPiece(areaId, rowOf(row));
+  const i = afterId ? s.pieces.findIndex((x) => x.id === afterId) : -1;
+  if (i >= 0) s.pieces.splice(i + 1, 0, p);
+  else { s.pieces.push(p); placePiece(s, p.id, areaId, p.row); }
+  fillRows(s);
+  return p;
+}
+
+// 項目を消す（章のまとまりからも外す）
+export function removePiece(s, pieceId) {
+  const p = s.pieces.find((x) => x.id === pieceId);
+  if (!p) return false;
+  s.pieces.splice(s.pieces.indexOf(p), 1);
+  for (const c of s.chapters) c.pieceIds = c.pieceIds.filter((id) => id !== pieceId);
+  keepOnePiece(s, p.areaId);
+  return true;
+}
+
+// 年表のいちばん上の行・いちばん下の行（出来事のある最後の行）へ
+export function moveRowTo(s, pieceId, where) {
+  const p = s.pieces.find((x) => x.id === pieceId);
+  if (!p) return false;
+  const last = Math.max(0, s.rows.length - 1, ...s.pieces.map((x) => x.row));
+  const row = where === 'top' ? 0 : last;
+  if (p.row === row) return false;
+  return placePiece(s, pieceId, p.areaId, row);
+}
+
+// 項目の文字の start〜end を切り取り、別の列（または同じ列）の row 行目へ新しい項目として移す。
+// 全部を選んでいたときは、項目ごと移す（章のまとまりもそのまま）。戻り値：移した先の項目
+export function moveTextTo(s, pieceId, start, end, toAreaId, row) {
+  const p = s.pieces.find((x) => x.id === pieceId);
+  if (!p || start >= end || !s.areas.some((a) => a.id === toAreaId)) return null;
+  const cut = p.text.slice(start, end);
+  const rest = (p.text.slice(0, start).replace(/\n+$/, '') + '\n' + p.text.slice(end).replace(/^\n+/, '')).replace(/^\n|\n$/g, '');
+  if (!rest.trim()) {
+    p.text = cut.replace(/^\n+|\n+$/g, '');
+    placePiece(s, p.id, toAreaId, row);
+    return p;
+  }
+  p.text = rest;
+  const moved = newPiece(toAreaId, rowOf(row), cut.replace(/^\n+|\n+$/g, ''));
+  s.pieces.push(moved);
+  placePiece(s, moved.id, toAreaId, moved.row);
+  return moved;
+}
+
+// 章のまとまりの中で、いちばん前・いちばん後ろへ
+export function moveInChapter(c, pieceId, where) {
+  const k = c.pieceIds.indexOf(pieceId);
+  if (k < 0) return false;
+  c.pieceIds.splice(k, 1);
+  if (where === 'top') c.pieceIds.unshift(pieceId); else c.pieceIds.push(pieceId);
+  return true;
 }

@@ -4782,10 +4782,14 @@ csUI = initCrossSearch({
   openHit: (ref, first) => openSearchHit(ref, first),
 });
 
-// ストーリー構成（0.97）：地域ごとに書いた流れを年表に並べ、章にまとめて全体プロットへ写す
+// ストーリー構成（0.97）：場面・人物・地域等ごとに書いた流れを年表に並べ、章にまとめて全体プロットへ写す
 stUI = initStory({
   container: $('story'),
-  prefs, ask, askText, toast,
+  prefs, ask, askText, choose, toast,
+  find: (target, label) => openFind(target, label),
+  copy: (text, label) => copyText(text, label).catch(fail),
+  selectAll: (id) => selectAllIn(id),
+  paste: (id) => pasteInto(id).catch(fail),
   getProject: () => project,
   changed: () => changed(),
   chapterName: (ch) => chapterName(ch),
