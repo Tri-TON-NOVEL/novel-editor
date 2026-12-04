@@ -1487,7 +1487,7 @@ textarea.text-hl-on { background: transparent !important; position: relative; z-
 .st-chip { min-height: 30px; padding: 3px 12px; font-size: 14px; border-left: 5px solid var(--ac); }
 .st-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--ac) 18%, var(--surface)); font-weight: 700; }
 .st-pieces { display: flex; flex-direction: column; border-left: 4px solid var(--ac); padding-left: 8px; }
-.st-pieces .st-piece { resize: none; overflow: hidden; min-height: 4.5em; font-family: var(--font-body); font-size: max(16px, calc(var(--body-size) - 2px)); line-height: 1.8; border-radius: 6px; }
+.st-pieces .st-piece { flex: none; resize: none; overflow: hidden; min-height: 4.5em; font-family: var(--font-body); font-size: max(16px, calc(var(--body-size) - 2px)); line-height: 1.8; border-radius: 6px; }
 .st-cut { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; color: var(--muted); }
 .st-cut::before, .st-cut::after { content: ""; flex: 1; border-top: 2px dashed color-mix(in srgb, var(--ac) 60%, transparent); }
 .st-cut .tool { min-height: 24px; padding: 1px 8px; font-size: 12px; }
