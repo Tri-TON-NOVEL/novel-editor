@@ -1522,8 +1522,9 @@ textarea.text-hl-on { background: transparent !important; position: relative; z-
 .st-add-to { width: auto; max-width: 12em; }
 /* ストーリー構成：書く欄（エピソードのプロット・メモと同じくらい広く）・数行だけの項目・ドラッグ（0.97） */
 .st-edit-tools { position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 4px 0; }
-.st-pieces .st-piece.active { min-height: max(45vh, 12em); }
-.st-pieces.expand .st-piece.active { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 55%, transparent); }
+.st-pieces .st-piece.open { min-height: max(45vh, 12em); }
+.st-pieces:not(.expand) .st-piece:not(.open) { height: calc(5.4em + 20px); min-height: 0; overflow-y: hidden; }
+.st-pieces .st-piece.active { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 55%, transparent); }
 .st-preview { all: unset; box-sizing: border-box; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-family: var(--font-body); font-size: 15px; line-height: 1.7; color: var(--muted); }
 .st-preview:hover, .st-preview:focus-visible { border-color: var(--ac); color: var(--text); }
 .st-chip.st-hidden { opacity: .55; }

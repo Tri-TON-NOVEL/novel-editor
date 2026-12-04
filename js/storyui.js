@@ -82,6 +82,7 @@ export function initStory(opts) {
   let areaId = null;
   let activeId = null; // 書いている項目（場面・人物・地域等の画面）
   let jumpTo = null; // 開いたときに見せる項目
+  let openId = null; // 押して入力欄を広げている項目（「全文表示」「折りたたむ」を押すと閉じる）
   let shownTab = null; // いま描いているタブ（描き直しでスクロール位置を保つため）
   const selected = new Set(); // 年表で選んだ項目
   const EDITOR = 'st-editor'; // 書いている項目の入力欄の id（全て選択・貼り付けで使う）
@@ -202,6 +203,7 @@ export function initStory(opts) {
       const next = splitPiece(s, activeId, t.selectionStart);
       edit();
       activeId = next.id;
+      openId = next.id;
       jumpTo = next.id;
       render();
     }, 'tool', 'カーソルの位置で項目を2つに分けます（後ろは年表の次の行へ）'));
@@ -212,6 +214,7 @@ export function initStory(opts) {
         const p = active();
         const next = insertPiece(s, areaId, p.row + 1, p.id);
         activeId = next.id;
+        openId = next.id;
         jumpTo = next.id;
         edit();
         render();
@@ -226,8 +229,8 @@ export function initStory(opts) {
       }, 'tool danger'),
       h('span', { className: 'spacer' }),
       btn('検索', () => { const t = editor(); if (t) opts.find(t, `「${areaName(area)}」の項目`); }),
-      btn(expandAll ? '折りたたむ' : '全文表示', () => { prefs.set('story.expand', !expandAll); jumpTo = activeId; render(); }, 'tool',
-        expandAll ? '書いている項目のほかは、数行だけ出します' : 'すべての項目を、全文を出して並べます'),
+      btn(expandAll ? '折りたたむ' : '全文表示', () => { prefs.set('story.expand', !expandAll); openId = null; render(); }, 'tool',
+        expandAll ? 'すべての項目を3行だけ出します（押した項目は広がります）' : 'すべての項目を、行数分の高さで全文を出します'),
       keepFocus(btn('全て選択', () => opts.selectAll(EDITOR))),
       btn('コピー', () => { const p = active(); if (p.text) opts.copy(p.text, 'この項目'); else toast('項目は空です'); }, 'copy'),
       keepFocus(btn('貼り付け', () => opts.paste(EDITOR), 'tool', 'クリップボードの文字を、カーソルの位置へ貼り付けます')));
@@ -236,6 +239,11 @@ export function initStory(opts) {
     const list = h('div', { className: 'st-pieces' + (expandAll ? ' expand' : '') });
     list.style.setProperty('--ac', colorOf(s, areaId));
     const inChapter = pieceChapters(s);
+    // 高さ：押した（open）項目は広い入力欄。ほかは「全文表示」なら行数分、「折りたたむ」なら3行（CSS）
+    const fit = (ta) => {
+      if (expandAll || ta.classList.contains('open')) grow(ta);
+      else ta.style.height = '';
+    };
     pieces.forEach((p, i) => {
       if (i > 0) {
         list.append(h('div', { className: 'st-cut' },
@@ -243,41 +251,38 @@ export function initStory(opts) {
           btn('つなげる', () => { mergeWithNext(s, pieces[i - 1].id); edit(); render(); }, 'tool', '前の項目とつなげて、区切りを消します')));
       }
       const isActive = p.id === activeId;
-      if (!isActive && !expandAll) {
-        // 書いていない項目は数行だけ。押すと広げて書ける
-        const prev = h('button', { type: 'button', className: 'st-preview', textContent: p.text.trim() ? p.text : '（空の項目）', title: '押すと広げて書けます' });
-        prev.addEventListener('click', () => { activeId = p.id; jumpTo = p.id; render(); });
-        list.append(prev);
-        return;
-      }
-      const t = h('textarea', { className: 'st-piece' + (isActive ? ' active' : ''), value: p.text, spellcheck: false, placeholder: i === 0 ? `${areaName(area)}の流れを書きます。書いたあと、区切りたい場所にカーソルを置いて「ここで区切る」` : '' });
+      const t = h('textarea', { className: 'st-piece' + (isActive ? ' active' : '') + (p.id === openId ? ' open' : ''), value: p.text, spellcheck: false, placeholder: i === 0 ? `${areaName(area)}の流れを書きます。書いたあと、区切りたい場所にカーソルを置いて「ここで区切る」` : '' });
       t.setAttribute('aria-label', `${areaName(area)}の項目 ${i + 1}`);
       t.dataset.piece = p.id;
       if (isActive) t.id = EDITOR;
       const chs = inChapter.get(p.id);
       if (chs) t.title = `章：${chs.map((c) => c.title || '（無題）').join('、')}`;
-      t.addEventListener('input', () => { p.text = t.value; grow(t); edit(); });
-      // 全文表示のときは、触った項目が「書いている項目」になる（道具はその項目に効く）
+      t.addEventListener('input', () => { p.text = t.value; fit(t); edit(); });
+      // 押した項目が「書いている項目」になり（道具はその項目に効く）、入力欄が広がる。ほかの項目は元の高さに戻る
       t.addEventListener('focus', () => {
-        if (activeId === p.id) return;
         activeId = p.id;
-        editor()?.classList.remove('active');
-        editor()?.removeAttribute('id');
-        t.id = EDITOR;
-        t.classList.add('active');
+        openId = p.id;
+        for (const ta of list.querySelectorAll('.st-piece')) {
+          const me = ta === t;
+          ta.classList.toggle('active', me);
+          ta.classList.toggle('open', me);
+          if (me) ta.id = EDITOR; else ta.removeAttribute('id');
+          fit(ta);
+        }
       });
       list.append(t);
-      requestAnimationFrame(() => grow(t));
+
       if (jumpTo === p.id) requestAnimationFrame(() => { t.scrollIntoView({ block: 'nearest' }); t.focus({ preventScroll: true }); });
     });
     body.append(list);
+    for (const ta of list.querySelectorAll('.st-piece')) fit(ta); // 画面に出してから、すぐ高さを合わせる
     // 幅が変わったら（スクロールバーが出る・画面を回すなど）、全文が見える高さに合わせ直す
     regrow?.disconnect();
     let lastW = 0;
     regrow = new ResizeObserver(() => {
       if (list.clientWidth === lastW) return;
       lastW = list.clientWidth;
-      for (const ta of list.querySelectorAll('.st-piece')) grow(ta);
+      for (const ta of list.querySelectorAll('.st-piece')) fit(ta);
     });
     regrow.observe(list);
   }
@@ -348,7 +353,7 @@ export function initStory(opts) {
     box.addEventListener('change', () => { if (box.checked) selected.add(p.id); else selected.delete(p.id); updateSelection(); });
     const area = s.areas.find((a) => a.id === p.areaId);
     const text = h('button', { type: 'button', className: 'st-card-text', textContent: snippet(p.text), title: '押すと、この項目を書く画面を開きます' });
-    text.addEventListener('click', () => { areaId = p.areaId; activeId = p.id; jumpTo = p.id; tab = 'areas'; prefs.set('story.tab', tab); render(); });
+    text.addEventListener('click', () => { areaId = p.areaId; activeId = p.id; openId = p.id; jumpTo = p.id; tab = 'areas'; prefs.set('story.tab', tab); render(); });
     const grip = h('span', { className: 'st-grip', textContent: '⠿', title: 'ドラッグで移動（ほかの行・列へ、または項目の前へ）' });
     grip.setAttribute('aria-hidden', 'true');
     grip.addEventListener('pointerdown', (e) => startDrag(e, s, p, card));
