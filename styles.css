@@ -1544,3 +1544,12 @@ textarea.text-hl-on { background: transparent !important; position: relative; z-
 .st-send-preview { margin: 0; white-space: pre-wrap; }
 .st-ch-item .jump-btn { min-width: 26px; }
 .st-arrow { font-size: 17px !important; font-weight: 700; line-height: 1; }
+/* 選択部分を移す：移す先の項目を見ながら選ぶ（0.97） */
+.ask-dialog.st-send-dialog { width: min(640px, calc(100vw - 24px)); max-width: none; }
+.st-send-head { font-size: 13px; color: var(--muted); margin-bottom: -6px; }
+.st-send-view { max-height: min(42vh, 420px); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--border); border-left: 4px solid var(--ac); border-radius: 6px; background: var(--bg); }
+.st-send-item { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 5px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); }
+.st-send-item.src { opacity: .7; }
+.st-send-item.here { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.st-send-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-body); font-size: 14px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.st-send-item.here .st-send-text { -webkit-line-clamp: 4; font-weight: 600; }

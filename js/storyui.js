@@ -43,9 +43,9 @@ const snippet = (text, n = 120) => {
 const areaColor = (i) => `hsl(${(i * 67 + 200) % 360} 55% 45%)`;
 
 // OK・キャンセルの画面に、好きな中身を入れる（dialogs.js の画面と同じ見た目）
-function formDialog(title, body, okLabel = 'OK') {
+function formDialog(title, body, okLabel = 'OK', className = '') {
   return new Promise((resolve) => {
-    const dlg = h('dialog', { className: 'ask-dialog' });
+    const dlg = h('dialog', { className: 'ask-dialog' + (className ? ` ${className}` : '') });
     const form = h('form', { method: 'dialog', className: 'dialog' });
     const cancel = h('button', { type: 'button', textContent: 'キャンセル' });
     const ok = h('button', { type: 'submit', textContent: okLabel, className: 'primary' });
@@ -85,6 +85,7 @@ export function initStory(opts) {
   let shownTab = null; // いま描いているタブ（描き直しでスクロール位置を保つため）
   const selected = new Set(); // 年表で選んだ項目
   const EDITOR = 'st-editor'; // 書いている項目の入力欄の id（全て選択・貼り付けで使う）
+  let regrow = null; // 書く欄の幅を見張る（ResizeObserver）
 
   const story = () => {
     const p = getProject();
@@ -270,6 +271,15 @@ export function initStory(opts) {
       if (jumpTo === p.id) requestAnimationFrame(() => { t.scrollIntoView({ block: 'nearest' }); t.focus({ preventScroll: true }); });
     });
     body.append(list);
+    // 幅が変わったら（スクロールバーが出る・画面を回すなど）、全文が見える高さに合わせ直す
+    regrow?.disconnect();
+    let lastW = 0;
+    regrow = new ResizeObserver(() => {
+      if (list.clientWidth === lastW) return;
+      lastW = list.clientWidth;
+      for (const ta of list.querySelectorAll('.st-piece')) grow(ta);
+    });
+    regrow.observe(list);
   }
 
   // 選んだ文字を、ほかの列の好きな時期へ移す
@@ -287,11 +297,36 @@ export function initStory(opts) {
     when.append(new Option('新しい行（いちばん下）', String(n)));
     when.value = String(src.row);
     const text = t.value.slice(start, end);
+    // 全部を選んだときは項目ごと移す（移す先の一覧には、元の項目を出さない）
+    const whole = !(t.value.slice(0, start) + t.value.slice(end)).trim();
+    // 移す先の列の項目を並べ、新しい項目が入る場所に印を付ける（行の順で、同じ行の項目の後ろ）
+    const view = h('div', { className: 'st-send-view' });
+    const update = () => {
+      const r = Number(when.value);
+      const list = areaPieces(s, to.value).filter((p) => !(whole && p.id === src.id));
+      let at = list.findIndex((p) => p.row > r);
+      if (at < 0) at = list.length;
+      const item = (p) => h('div', { className: 'st-send-item' + (p.id === src.id ? ' src' : '') },
+        h('span', { className: 'st-area-tag', textContent: rowName(s, p.row) + (p.id === src.id ? '・移す元' : '') }),
+        h('div', { className: 'st-send-text', textContent: p.text.trim() || '（空の項目）' }));
+      const here = h('div', { className: 'st-send-item here' },
+        h('span', { className: 'st-area-tag', textContent: r >= n ? '新しい行' : rowName(s, r) }),
+        h('div', { className: 'st-send-text', textContent: `▶ ここに入ります\n${text.trim()}` }));
+      const rows = list.map(item);
+      rows.splice(at, 0, here);
+      view.replaceChildren(...rows);
+      view.style.setProperty('--ac', colorOf(s, to.value));
+      requestAnimationFrame(() => here.scrollIntoView({ block: 'nearest' }));
+    };
+    to.addEventListener('change', update);
+    when.addEventListener('change', update);
+    update();
     const ok = await formDialog(`選んだ文字（${countChars(text).all.toLocaleString()}字）を移します。移した文字は、移す先の新しい項目になります。`, [
       h('label', { className: 'ask-select' }, '移す先', to),
       h('label', { className: 'ask-select' }, '時期（年表の行）', when),
-      h('p', { className: 'hint st-send-preview', textContent: snippet(text, 100) }),
-    ], '移す');
+      h('div', { className: 'st-send-head', textContent: '移す先の項目（▶ が入る場所）' }),
+      view,
+    ], '移す', 'st-send-dialog');
     if (!ok) return;
     if (when.value === String(n)) s.rows.push('');
     const moved = moveTextTo(s, src.id, start, end, to.value, Number(when.value));
