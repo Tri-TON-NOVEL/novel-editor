@@ -128,6 +128,20 @@ export function moveRow(s, pieceId, delta) {
   return true;
 }
 
+// k 行目を、行の名前と出来事ごと、上（delta=-1）か下（delta=1）の行と入れ替える。戻り値：動いた後の行番号（動かせなければ -1）
+export function swapRow(s, k, delta) {
+  fillRows(s);
+  const j = k + delta;
+  if (k < 0 || j < 0 || k >= s.rows.length) return -1;
+  while (s.rows.length <= j) s.rows.push('');
+  [s.rows[k], s.rows[j]] = [s.rows[j], s.rows[k]];
+  for (const p of s.pieces) {
+    if (p.row === k) p.row = j;
+    else if (p.row === j) p.row = k;
+  }
+  return j;
+}
+
 // k 行目の前に空の行を入れる（k 行目から下の出来事は1つずつ下がる）
 export function insertRow(s, k) {
   s.rows.splice(k, 0, '');
@@ -277,7 +291,7 @@ export function moveInChapter(c, pieceId, where) {
 
 // 選んだ文字だけを別の列へ移し、元の項目を「上・中・下」に分ける（0.97）。
 //   上：選んだところより前（元の行に残る）／中：選んだ文字（新しい行の、移す先の列へ）／下：後ろ（さらに新しい行の、元の列へ）
-//   先頭から選んだときは「中・下」の2つ（中が新しい行、下は元の行）、文末まで選んだときは「上・中」の2つ。
+//   2つに分けるときは「上・下」：先頭から選んだら上（選んだ文字）が新しい行・下が元の行、文末まで選んだら上が元の行・下（選んだ文字）が新しい行。
 //   全部を選んだときは分けずに、同じ行のまま移す先の列へ。戻り値：移した（中の）項目
 export function splitOutTo(s, pieceId, start, end, toAreaId) {
   const p = s.pieces.find((x) => x.id === pieceId);

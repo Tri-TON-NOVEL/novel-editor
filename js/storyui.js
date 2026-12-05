@@ -1,7 +1,7 @@
 // ストーリー構成の画面（0.97）：「場面・人物・地域等」で書く → 区切る → 「年表」で時期をそろえる → 「章」にまとめて全体プロットへ写す
 // データの中では、列（場面・人物・地域等）を areas、項目を pieces と呼ぶ（形は story.js）
 import {
-  normalizeStory, areaPieces, addArea, removeArea, splitPiece, mergeWithNext, moveRow, insertRow, removeRow,
+  normalizeStory, areaPieces, addArea, removeArea, splitPiece, mergeWithNext, moveRow, insertRow, removeRow, swapRow,
   timeline, rowName, pieceChapters, inTimelineOrder, addChapterGroup, chapterPlotText,
   placePiece, insertPiece, removePiece, moveRowTo, moveTextTo, moveInChapter, splitOutTo,
 } from './story.js';
@@ -84,6 +84,12 @@ export function initStory(opts) {
   let jumpTo = null; // 開いたときに見せる項目
   let openId = null; // 押して入力欄を広げている項目（「全文表示」「折りたたむ」を押すと閉じる）
   let shownTab = null; // いま描いているタブ（描き直しでスクロール位置を保つため）
+  let shownArea = null; // いま描いている列（列を替えたら、項目の一覧は一番上から）
+  let colId = null; // 年表で「←」「→」で動かす列（列の見出しを押して選ぶ）
+  let revealCol = false; // 列を動かした直後は、その列が見えるように横へスクロールする
+  let moveId = null; // 年表で矢印で動かす項目（項目を押して選ぶ）
+  let moveRowNo = null; // 年表で「↑」「↓」で動かす行（行の見出しを押して選ぶ。項目と同時には選ばない）
+  let revealPiece = false; // 項目を動かした直後は、その項目が見えるようにスクロールする
   const selected = new Set(); // 年表で選んだ項目
   const EDITOR = 'st-editor'; // 書いている項目の入力欄の id（全て選択・貼り付けで使う）
   let regrow = null; // 書く欄の幅を見張る（ResizeObserver）
@@ -106,6 +112,8 @@ export function initStory(opts) {
     const keep = shownTab === tab ? {
       top: container.querySelector('.st-body')?.scrollTop || 0,
       left: container.querySelector('.st-grid-wrap')?.scrollLeft || 0,
+      list: container.querySelector('.st-pieces')?.scrollTop || 0,
+      area: shownArea,
     } : null;
     const tabs = h('div', { className: 'st-tabs' });
     tabs.setAttribute('role', 'tablist');
@@ -121,11 +129,44 @@ export function initStory(opts) {
     if (tab === 'timeline') renderTimeline(s, body);
     else if (tab === 'chapters') renderChapters(s, body);
     else renderAreas(s, body);
+    const sameArea = keep?.area === areaId;
+    shownArea = areaId;
     if (keep && !jumpTo) {
       body.scrollTop = keep.top;
       const wrap = body.querySelector('.st-grid-wrap');
       if (wrap) wrap.scrollLeft = keep.left;
+      const list = body.querySelector('.st-pieces');
+      if (list && sameArea) list.scrollTop = keep.list;
     }
+    if (revealCol) {
+      const wrap = body.querySelector('.st-grid-wrap');
+      const head = body.querySelector('.st-grid-area.sel');
+      if (wrap && head) {
+        const corner = body.querySelector('.st-grid-corner')?.offsetWidth || 0;
+        if (head.offsetLeft - corner < wrap.scrollLeft) wrap.scrollLeft = head.offsetLeft - corner;
+        else if (head.offsetLeft + head.offsetWidth > wrap.scrollLeft + wrap.clientWidth) wrap.scrollLeft = head.offsetLeft + head.offsetWidth - wrap.clientWidth;
+      }
+    }
+    if (revealPiece) {
+      const card = body.querySelector('.st-card.sel, .st-row-head.sel');
+      if (card) {
+        const bar = body.querySelector('.st-move-bar')?.offsetHeight || 0;
+        const head = body.querySelector('.st-grid-area')?.offsetHeight || 0;
+        const b = body.getBoundingClientRect();
+        const r = card.getBoundingClientRect();
+        if (r.top < b.top + bar + head) body.scrollTop -= b.top + bar + head - r.top + 6;
+        else if (r.bottom > b.bottom) body.scrollTop += r.bottom - b.bottom + 6;
+        const wrap = body.querySelector('.st-grid-wrap');
+        if (wrap) {
+          const w = wrap.getBoundingClientRect();
+          const corner = body.querySelector('.st-grid-corner')?.offsetWidth || 0;
+          if (r.left < w.left + corner) wrap.scrollLeft -= w.left + corner - r.left + 6;
+          else if (r.right > w.right) wrap.scrollLeft += r.right - w.right + 6;
+        }
+      }
+    }
+    revealCol = false;
+    revealPiece = false;
     jumpTo = null;
   }
 
@@ -148,27 +189,67 @@ export function initStory(opts) {
     s.areas.splice(areaIndex(s, id), 1);
     const j = areaIndex(s, other.id);
     s.areas.splice(d > 0 ? j + 1 : j, 0, a);
+    revealCol = true;
     edit();
     render();
+  }
+
+  // 列を一番左（end=-1）か一番右（end=1）へ
+  function moveColumnTo(s, id, end) {
+    const i = areaIndex(s, id);
+    if (i < 0) return;
+    const [a] = s.areas.splice(i, 1);
+    if (end < 0) s.areas.unshift(a); else s.areas.push(a);
+    revealCol = true;
+    edit();
+    render();
+  }
+
+  async function renameColumn(s, area) {
+    const name = await askText(`${COLUMN_WORD}の名前`, area.name);
+    if (name === null) return;
+    area.name = name.trim();
+    edit();
+    render();
+  }
+
+  async function deleteColumn(s, area) {
+    const pieces = areaPieces(s, area.id);
+    const chars = pieces.reduce((n, p) => n + countChars(p.text).all, 0);
+    if (!(await ask(`「${areaName(area)}」を削除しますか？\n書いた文章（${chars.toLocaleString()}字）と、${pieces.length}つの項目も消えます。全体プロットへ写したプロットは残ります。`))) return;
+    removeArea(s, area.id);
+    if (areaId === area.id) areaId = null;
+    if (colId === area.id) colId = null;
+    edit();
+    render();
+  }
+
+  // 行を一番上（end=-1）か一番下（end=1）へ（行の名前と項目ごと）。戻り値：動いた後の行番号
+  function moveRowToEnd(s, k, end, last) {
+    let r = k;
+    while (end < 0 ? r > 0 : r < last) r = swapRow(s, r, end);
+    return r;
   }
 
   // ---------- 場面・人物・地域等：列ごとに流れを書き、区切って項目にする ----------
   function renderAreas(s, body) {
     if (!s.areas.some((a) => a.id === areaId)) areaId = s.areas[0]?.id || null;
-    const chips = h('div', { className: 'st-area-bar' });
-    s.areas.forEach((a, i) => {
-      const b = btn(areaName(a), () => { areaId = a.id; activeId = null; render(); }, 'st-chip' + (a.hidden ? ' st-hidden' : ''), a.hidden ? '年表では隠しています' : '');
-      b.style.setProperty('--ac', areaColor(i));
-      b.setAttribute('aria-pressed', String(a.id === areaId));
-      chips.append(b);
-    });
-    chips.append(btn('＋ 追加', () => addColumn(s).catch(() => {}), 'tool', `${COLUMN_WORD}を足す`));
-    body.append(chips);
+    body.classList.add('st-areas');
+    // 列の切り替えはプルダウン（数が増えても場所を取らない）。順番は年表の列の見出しで変える
+    const pick = h('select', { className: 'st-area-pick' });
+    pick.setAttribute('aria-label', `${COLUMN_WORD}を選ぶ`);
+    s.areas.forEach((a) => pick.append(new Option(areaName(a) + (a.hidden ? '（年表では非表示）' : ''), a.id)));
+    if (areaId) pick.value = areaId;
+    pick.addEventListener('change', () => { areaId = pick.value; activeId = null; openId = null; render(); });
+    const bar = h('div', { className: 'st-tools st-area-bar' }, s.areas.length ? pick : null,
+      btn('＋ 追加', () => addColumn(s).catch(() => {}), 'tool', `${COLUMN_WORD}を足す`));
+    body.append(bar);
     if (!areaId) {
       body.append(h('p', { className: 'hint', textContent: `「＋ 追加」で、${COLUMN_WORD}（国・世界・陣営・人物・場面など）を足します。それぞれ、時間の流れを気にせず書いていけます。` }));
       return;
     }
     const area = s.areas.find((a) => a.id === areaId);
+    pick.style.setProperty('--ac', colorOf(s, areaId));
     const pieces = areaPieces(s, areaId);
     if (!pieces.some((p) => p.id === activeId)) activeId = pieces[0].id;
     const active = () => s.pieces.find((p) => p.id === activeId);
@@ -176,25 +257,11 @@ export function initStory(opts) {
     const chars = pieces.reduce((n, p) => n + countChars(p.text).all, 0);
     const expandAll = prefs.get('story.expand', false);
 
-    body.append(h('div', { className: 'st-tools' },
-      h('span', { className: 'count', textContent: `${pieces.length}項目・${chars.toLocaleString()}字` }),
+    bar.append(
+      btn('名前を変える…', () => renameColumn(s, area).catch(() => {})),
+      btn('削除', () => deleteColumn(s, area).catch(() => {}), 'tool danger'),
       h('span', { className: 'spacer' }),
-      btn('名前を変える…', async () => {
-        const name = await askText(`${COLUMN_WORD}の名前`, area.name);
-        if (name === null) return;
-        area.name = name.trim();
-        edit();
-        render();
-      }),
-      btn('←', () => moveColumn(s, areaId, -1), 'tool st-arrow', '左へ（年表の列の順）'),
-      btn('→', () => moveColumn(s, areaId, 1), 'tool st-arrow', '右へ（年表の列の順）'),
-      btn('削除', async () => {
-        if (!(await ask(`「${areaName(area)}」を削除しますか？\n書いた文章（${chars.toLocaleString()}字）と、${pieces.length}つの項目も消えます。全体プロットへ写したプロットは残ります。`))) return;
-        removeArea(s, areaId);
-        areaId = null;
-        edit();
-        render();
-      }, 'tool danger')));
+      h('span', { className: 'count', textContent: `${pieces.length}項目・${chars.toLocaleString()}字` }));
 
     // 書く欄の道具（エピソードのプロット・メモと同じ並び）
     const split = keepFocus(btn('ここで区切る', () => {
@@ -244,6 +311,7 @@ export function initStory(opts) {
       if (expandAll || ta.classList.contains('open')) grow(ta);
       else ta.style.height = '';
     };
+    let jumpEl = null; // 一覧の一番上に出す項目
     pieces.forEach((p, i) => {
       if (i > 0) {
         list.append(h('div', { className: 'st-cut' },
@@ -260,8 +328,11 @@ export function initStory(opts) {
       t.addEventListener('input', () => { p.text = t.value; fit(t); edit(); });
       // 押した項目が「書いている項目」になり（道具はその項目に効く）、入力欄が広がる。ほかの項目は元の高さに戻る
       t.addEventListener('focus', () => {
+        if (openId === p.id && t.classList.contains('open')) return;
         activeId = p.id;
         openId = p.id;
+        // 押した欄が画面の同じ位置に留まるようにする（上の欄が縮んでも、押した欄がずれない）
+        const before = t.getBoundingClientRect().top;
         for (const ta of list.querySelectorAll('.st-piece')) {
           const me = ta === t;
           ta.classList.toggle('active', me);
@@ -269,13 +340,15 @@ export function initStory(opts) {
           if (me) ta.id = EDITOR; else ta.removeAttribute('id');
           fit(ta);
         }
+        list.scrollTop += t.getBoundingClientRect().top - before;
       });
       list.append(t);
-
-      if (jumpTo === p.id) requestAnimationFrame(() => { t.scrollIntoView({ block: 'nearest' }); t.focus({ preventScroll: true }); });
+      // 区切った・足した・年表から開いた項目は、一覧の一番上に出す
+      if (jumpTo === p.id) jumpEl = t;
     });
     body.append(list);
     for (const ta of list.querySelectorAll('.st-piece')) fit(ta); // 画面に出してから、すぐ高さを合わせる
+    if (jumpEl) { list.scrollTop = jumpEl.offsetTop - 6; jumpEl.focus({ preventScroll: true }); }
     // 幅が変わったら（スクロールバーが出る・画面を回すなど）、全文が見える高さに合わせ直す
     regrow?.disconnect();
     let lastW = 0;
@@ -319,10 +392,13 @@ export function initStory(opts) {
         const part = (label, body, cls = '') => h('div', { className: `st-send-item ${cls}` },
           h('span', { className: 'st-area-tag', textContent: label }),
           h('div', { className: 'st-send-text', textContent: body }));
+        // 3つに分けるときだけ「中」。2つのときは「上・下」（選んだ部分が上か下になる）
+        const three = up && down;
+        const sendLabel = `${three ? '中' : up ? '下' : '上'}（移す）：「${nameOf(to.value)}」の新しい行へ`;
         plan.replaceChildren(
-          up ? part(`上：${nameOf(src.areaId)}・${rowName(s, src.row)}のまま`, up) : null,
-          part(`中：「${nameOf(to.value)}」の新しい行へ移す`, text.trim(), 'here'),
-          down ? part(`下：${nameOf(src.areaId)}・${up ? 'その次の新しい行' : `${rowName(s, src.row)}（1行下がる）`}`, down) : null);
+          up ? part(`上（残る）：${nameOf(src.areaId)}・${rowName(s, src.row)}のまま`, up) : null,
+          part(sendLabel, text.trim(), 'here'),
+          down ? part(`下（残る）：${nameOf(src.areaId)}・${up ? 'その次の新しい行' : `${rowName(s, src.row)}（1行下がる）`}`, down) : null);
         plan.style.setProperty('--ac', colorOf(s, src.areaId));
       }
       // 移す先の列の項目を並べ、新しい項目が入る場所に印を付ける
@@ -385,27 +461,26 @@ export function initStory(opts) {
     const head = h('div', { className: 'st-card-head' }, grip, h('label', {}, box),
       showArea ? h('span', { className: 'st-area-tag', textContent: areaName(area) }) : null,
       ...(inChapter.get(p.id) || []).map((c) => h('span', { className: 'st-ch-tag', textContent: c.title || '（無題の章）' })),
-      h('span', { className: 'spacer' }),
-      btn('↑', () => { if (moveRow(s, p.id, -1)) { edit(); render(); } }, 'tool', '前の行（時期）へ'),
-      btn('↓', () => { moveRow(s, p.id, 1); edit(); render(); }, 'tool', '次の行（時期）へ'),
-      btn('⋯', () => cardMenu(s, p).catch(() => {}), 'tool', 'この項目の操作'));
+      h('span', { className: 'spacer' }));
     card.append(head, text);
+    // 項目の余白・見出しを押すと、上の「↑」「↓」で動かす項目になる（項目ごとには矢印を付けない）
+    if (moveId === p.id) card.classList.add('sel');
+    card.title = '押すと、上の矢印（←→↑↓）でこの項目を動かせます';
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('button, input, label, .st-grip') || moveId === p.id) return;
+      moveId = p.id;
+      colId = null;
+      moveRowNo = null;
+      render();
+    });
     return card;
   }
 
-  async function cardMenu(s, p) {
-    const act = await opts.choose(`項目「${snippet(p.text, 30)}」`, [
-      { value: 'top', label: '一番上の行へ' },
-      { value: 'bottom', label: '一番下の行へ' },
-      { value: 'insert', label: '後ろに空の項目' },
-      { value: 'delete', label: '削除', danger: true },
-    ]);
-    if (act === 'top' || act === 'bottom') { if (!moveRowTo(s, p.id, act)) toast(act === 'top' ? 'すでに一番上の行です' : 'すでに一番下の行です'); }
-    else if (act === 'insert') insertPiece(s, p.areaId, p.row, p.id);
-    else if (act === 'delete') {
-      if (p.text.trim() && !(await ask(`この項目（${countChars(p.text).all.toLocaleString()}字）を削除しますか？`))) return;
-      removePiece(s, p.id);
-    } else return;
+  // 選んだ項目を消す（上の段の「削除」。文字があるときは確かめる）
+  async function deletePiece(s, p) {
+    if (p.text.trim() && !(await ask(`この項目（${countChars(p.text).all.toLocaleString()}字）を削除しますか？`))) return;
+    removePiece(s, p.id);
+    moveId = null;
     edit();
     render();
   }
@@ -473,11 +548,22 @@ export function initStory(opts) {
     const label = h('input', { type: 'text', className: 'st-row-label', value: s.rows[r] || '', placeholder: `${r + 1}`, autocomplete: 'off' });
     label.setAttribute('aria-label', `${r + 1}行目の名前（時期）`);
     label.addEventListener('input', () => { s.rows[r] = label.value; edit(); });
-    return h('div', { className: 'st-row-head' }, label,
-      h('div', { className: 'st-row-ops' },
-        btn('＋上', () => { insertRow(s, r); edit(); render(); }, 'tool', 'この行の上に、空の行を1行入れる'),
-        btn('＋下', () => { insertRow(s, r + 1); edit(); render(); }, 'tool', 'この行の下に、空の行を1行入れる'),
-        empty ? btn('×', () => { removeRow(s, r); edit(); render(); }, 'tool', '空の行を消す') : null));
+    // 行の見出し（名前の欄を含む）を押すと、その行が選ばれ、上の段の「↑」「↓」「＋上」「＋下」「×」が行に効く
+    const choose = () => {
+      if (moveRowNo === r) return;
+      moveRowNo = r;
+      colId = null;
+      moveId = null;
+      const typing = document.activeElement === label;
+      render();
+      if (typing) container.querySelector(`.st-row-head[data-row="${r}"] .st-row-label`)?.focus({ preventScroll: true });
+    };
+    label.addEventListener('focus', choose);
+    const head = h('div', { className: `st-row-head${moveRowNo === r ? ' sel' : ''}`, title: '押すと、上の「↑」「↓」でこの行を丸ごと動かせます' }, label,
+      empty ? h('span', { className: 'st-row-empty', textContent: '空の行' }) : null);
+    head.dataset.row = String(r);
+    head.addEventListener('click', (e) => { if (!e.target.closest('input, button')) choose(); });
+    return head;
   }
 
   // 選んだ数・「章に加える」だけを描き直す（画面全体は描き直さない）
@@ -553,6 +639,83 @@ export function initStory(opts) {
     const inChapter = pieceChapters(s);
     const rows = timeline(s);
     const addRow = btn('＋ 行を足す', () => { s.rows.push(''); edit(); render(); }, 'tool st-add-row');
+    // 動かす段（上に止まる）：項目・行の見出し・列の見出しのどれかを押して選び、「←」「→」「↑」「↓」で動かす。
+    // 項目なら項目だけ（←→で隣の列、↑↓で前後の行）、行なら行全体（↑↓）、列なら列全体（←→）
+    const mp = s.pieces.find((p) => p.id === moveId && shown.some((a) => a.id === p.areaId)) || null;
+    if (!mp) moveId = null;
+    if (mp || !(moveRowNo >= 0 && moveRowNo < rows.length)) moveRowNo = null;
+    const mr = moveRowNo;
+    if (mp || mr !== null || listMode || !shown.some((a) => a.id === colId)) colId = null;
+    const mc = colId;
+    const ci = shown.findIndex((a) => a.id === (mp ? mp.areaId : mc));
+    const rowEmpty = mr !== null && !s.pieces.some((p) => p.row === mr);
+    const go = (d) => {
+      if (mp) { if (!moveRow(s, mp.id, d)) return; }
+      else if (mr !== null) { const to = swapRow(s, mr, d); if (to < 0) return; moveRowNo = to; }
+      else return;
+      revealPiece = true;
+      edit();
+      render();
+    };
+    const side = (d) => {
+      if (mp) {
+        const to = shown[ci + d];
+        if (!to || !placePiece(s, mp.id, to.id, mp.row)) return;
+        revealPiece = true;
+        edit();
+        render();
+      } else if (mc) moveColumn(s, mc, d);
+    };
+    const left = btn('←', () => side(-1), 'tool st-arrow', mp ? '選んだ項目を左の列へ（同じ行）' : '選んだ列を丸ごと左へ');
+    const right = btn('→', () => side(1), 'tool st-arrow', mp ? '選んだ項目を右の列へ（同じ行）' : '選んだ列を丸ごと右へ');
+    const up = btn('↑', () => go(-1), 'tool st-arrow', mp ? '選んだ項目を前の行（時期）へ' : '選んだ行を丸ごと上へ');
+    const down = btn('↓', () => go(1), 'tool st-arrow', mp ? '選んだ項目を次の行（時期）へ' : '選んだ行を丸ごと下へ');
+    left.disabled = !(mp || mc) || ci <= 0;
+    right.disabled = !(mp || mc) || ci < 0 || ci >= shown.length - 1;
+    up.disabled = mp ? mp.row <= 0 : mr === null || mr <= 0;
+    down.disabled = mp ? false : mr === null || mr >= rows.length - 1;
+    let what;
+    if (mp) {
+      what = h('span', { className: 'st-move-name', textContent: `項目：${snippet(mp.text, 14) || '（空の項目）'}（${rowName(s, mp.row)}）` });
+      what.style.setProperty('--ac', colorOf(s, mp.areaId));
+    } else if (mr !== null) what = h('span', { className: 'st-move-name', textContent: `行：${rowName(s, mr)}` });
+    else if (mc) {
+      what = h('span', { className: 'st-move-name', textContent: `列：${areaName(s.areas.find((a) => a.id === mc))}` });
+      what.style.setProperty('--ac', colorOf(s, mc));
+    } else what = h('span', { className: 'count', textContent: listMode ? '項目か行の見出しを押して選ぶ' : '項目・行・列の見出しを押して選ぶ' });
+    // 選んだものごとのボタン（並びは同じ：矢印 → 端へ → 足す → 名前・隠す → 削除 → 選ばない）
+    const last = rows.length - 1;
+    const done = () => { revealPiece = true; edit(); render(); };
+    const off = (b, cond) => { b.disabled = cond; return b; };
+    let ops = [];
+    if (mp) {
+      ops = [
+        off(btn('一番上へ', () => { if (moveRowTo(s, mp.id, 'top')) done(); }, 'tool', '選んだ項目を一番上の行へ'), mp.row <= 0),
+        off(btn('一番下へ', () => { if (moveRowTo(s, mp.id, 'bottom')) done(); }, 'tool', '選んだ項目を一番下の行へ'), mp.row >= last),
+        btn('削除', () => deletePiece(s, mp).catch(() => {}), 'tool danger', '選んだ項目を消す'),
+      ];
+    } else if (mr !== null) {
+      const del = off(btn('削除', () => { removeRow(s, mr); moveRowNo = null; edit(); render(); }, 'tool danger', rowEmpty ? '選んだ空の行を消す' : '項目のある行は消せません（先に項目を動かすか消してください）'), !rowEmpty);
+      ops = [
+        off(btn('一番上へ', () => { moveRowNo = moveRowToEnd(s, mr, -1, last); done(); }, 'tool', '選んだ行を丸ごと一番上へ'), mr <= 0),
+        off(btn('一番下へ', () => { moveRowNo = moveRowToEnd(s, mr, 1, last); done(); }, 'tool', '選んだ行を丸ごと一番下へ'), mr >= last),
+        btn('＋上', () => { insertRow(s, mr); moveRowNo = mr + 1; edit(); render(); }, 'tool', '選んだ行の上に、空の行を1行入れる'),
+        btn('＋下', () => { insertRow(s, mr + 1); edit(); render(); }, 'tool', '選んだ行の下に、空の行を1行入れる'),
+        del,
+      ];
+    } else if (mc) {
+      const area = s.areas.find((a) => a.id === mc);
+      ops = [
+        off(btn('一番左へ', () => moveColumnTo(s, mc, -1), 'tool', '選んだ列を丸ごと一番左へ'), ci <= 0),
+        off(btn('一番右へ', () => moveColumnTo(s, mc, 1), 'tool', '選んだ列を丸ごと一番右へ'), ci >= shown.length - 1),
+        btn('名前を変える…', () => renameColumn(s, area).catch(() => {}), 'tool', '選んだ列の名前を変える'),
+        off(btn('隠す', () => { area.hidden = true; colId = null; edit(); render(); }, 'tool', '選んだ列を年表に出さない（項目は消えません。「列の表示…」で戻せます）'), shown.length <= 1),
+        btn('削除', () => deleteColumn(s, area).catch(() => {}), 'tool danger', '選んだ列を、書いた文章ごと消す'),
+      ];
+    }
+    const clearSel = btn('選ばない', () => { moveId = null; moveRowNo = null; colId = null; render(); }, 'tool', '選ぶのをやめる');
+    clearSel.hidden = !(mp || mr !== null || mc);
+    body.append(h('div', { className: 'st-tools st-move-bar' }, what, left, right, up, down, ...ops, clearSel));
     if (listMode) {
       const list = h('div', { className: 'st-tl-list' });
       for (const r of rows) {
@@ -568,12 +731,11 @@ export function initStory(opts) {
     const grid = h('div', { className: 'st-grid' });
     grid.style.setProperty('--cols', String(shown.length));
     grid.append(h('div', { className: 'st-grid-corner', textContent: '時期' }));
-    shown.forEach((a, i) => {
-      const head = h('div', { className: 'st-grid-area' },
-        h('span', { className: 'st-col-name', textContent: areaName(a) }),
-        i > 0 ? btn('←', () => moveColumn(s, a.id, -1), 'tool st-arrow', '列を左へ') : null,
-        i < shown.length - 1 ? btn('→', () => moveColumn(s, a.id, 1), 'tool st-arrow', '列を右へ') : null);
+    shown.forEach((a) => {
+      const head = h('div', { className: `st-grid-area${a.id === mc ? ' sel' : ''}`, title: '押すと、上の「←」「→」でこの列を丸ごと動かせます' },
+        h('span', { className: 'st-col-name', textContent: areaName(a) }));
       head.style.setProperty('--ac', colorOf(s, a.id));
+      head.addEventListener('click', () => { if (colId !== a.id) { colId = a.id; moveId = null; moveRowNo = null; render(); } });
       grid.append(head);
     });
     for (const r of rows) {

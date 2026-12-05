@@ -1556,3 +1556,19 @@ textarea.text-hl-on { background: transparent !important; position: relative; z-
 .st-send-item.here .st-send-text { -webkit-line-clamp: 4; font-weight: 600; }
 .st-send-plan { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--border); border-left: 4px solid var(--ac); border-radius: 6px; background: var(--bg); }
 .st-send-plan[hidden] { display: none; }
+/* ストーリー構成「場面・人物・地域等」：上の道具は止めたまま、項目の一覧だけをスクロールする（0.97） */
+.st-body.st-areas { overflow: hidden; }
+.st-body.st-areas .st-pieces { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding-right: 4px; }
+.st-area-pick { width: auto; min-width: 10em; max-width: 18em; font-weight: 700; border-left: 5px solid var(--ac, var(--border)); }
+/* 年表：上に止まる段で、選んだ列を「←」「→」、選んだ項目・行を「↑」「↓」で動かす */
+.st-move-bar { position: sticky; top: 0; z-index: 4; background: var(--surface); padding: 4px 0; border-bottom: 1px solid var(--border); }
+.st-move-bar .st-bar-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 4px; }
+.st-move-name { font-size: 13px; font-weight: 700; padding: 2px 6px; border-left: 4px solid var(--ac, var(--border)); max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-card { cursor: pointer; }
+.st-card.sel { outline: 2px solid var(--ac, var(--accent)); outline-offset: 1px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--ac, var(--accent)) 25%, transparent); }
+.st-grid-area { cursor: pointer; }
+.st-grid-area.sel { background: color-mix(in srgb, var(--ac, var(--accent)) 16%, var(--surface)); outline: 2px solid var(--ac, var(--accent)); outline-offset: -2px; }
+/* 年表：行の見出しを押して選ぶ（上の段の「↑」「↓」で行ごと動かす） */
+.st-row-head { cursor: pointer; border-radius: 4px; }
+.st-row-head.sel { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); outline: 2px solid var(--accent); outline-offset: -2px; }
+.st-row-empty { font-size: 11px; color: var(--muted); }
