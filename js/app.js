@@ -2653,7 +2653,7 @@ async function openSiteCopy() {
   fromSel.replaceChildren(...siteList().map((s) => new Option(`${SITES[s].short}用${s === project.site ? '（メイン）' : ''}`, s)));
   fromSel.value = from;
   fillCopyTo(to);
-  $('site-copy-form').elements.mode.value = 'new';
+  $('site-copy-form').elements.mode.value = 'overwrite'; // 最初は「今の稿に上書き」（0.97）
   await prepareSiteCopy();
   $('site-copy-dialog').showModal();
 }

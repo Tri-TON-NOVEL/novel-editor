@@ -378,6 +378,7 @@
                   <label><input type="checkbox" data-payoff-status="dropped"> 取りやめ</label>
                   <input type="search" id="payoff-search" placeholder="名前・内容で絞り込み（空なら全部）" aria-label="これまでの伏線を絞り込み">
                   <button type="submit" class="primary" id="fs-past-search" aria-controls="payoff-list">検索</button>
+                  <span class="fs-count" id="payoff-count" aria-live="polite"></span>
                 </form>
                 <ul class="fs-cards" id="payoff-list" hidden></ul>
               </div>
@@ -1061,8 +1062,8 @@
     <p class="hint" id="site-copy-desc"></p>
     <fieldset class="checks site-copy-mode">
       <legend>コピー先</legend>
-      <label><input type="radio" name="mode" value="new" checked> <span id="site-copy-mode-new">新しい稿として追加（おすすめ）</span></label>
-      <label><input type="radio" name="mode" value="overwrite"> <span id="site-copy-mode-over">今の稿に上書き</span></label>
+      <label><input type="radio" name="mode" value="new"> <span id="site-copy-mode-new">新しい稿として追加</span></label>
+      <label><input type="radio" name="mode" value="overwrite" checked> <span id="site-copy-mode-over">今の稿に上書き</span></label>
     </fieldset>
     <fieldset class="checks" id="site-copy-fields">
       <legend>コピーする項目</legend>

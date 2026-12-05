@@ -230,6 +230,7 @@ export function initForeshadow(opts) {
     document.querySelectorAll('[data-payoff-status]').forEach((c) => { c.checked = statuses.includes(c.dataset.payoffStatus); });
     const showPast = pastFor === ep.id;
     $('payoff-list').hidden = !showPast;
+    $('payoff-count').textContent = '';
     if (!showPast) {
       $('payoff-list').replaceChildren();
       if (draft && !mine.some((r) => r.fs.id === draft.fsId)) draft = null;
@@ -238,7 +239,10 @@ export function initForeshadow(opts) {
     const q = $('payoff-search').value;
     const past = payoffCandidates(project, ep.id, statuses).filter((r) => r.fs.episodeId !== ep.id && matchesQuery(r, q, 'all'));
     if (draft && !past.some((r) => r.fs.id === draft.fsId) && !mine.some((r) => r.fs.id === draft.fsId)) draft = null;
-    const anyPast = rows.some((r) => r.fs.episodeId !== ep.id && r.origin.no != null && r.origin.no < (ref.no ?? Infinity));
+    const pastAll = rows.filter((r) => r.fs.episodeId !== ep.id && r.origin.no != null && r.origin.no < (ref.no ?? Infinity)).length;
+    const anyPast = pastAll > 0;
+    // 出している件数（伏線一覧と同じ書き方：条件で減っていれば、前の話までの全件も）（0.97）
+    $('payoff-count').textContent = `${past.length}件` + (past.length !== pastAll ? `（全${pastAll}件）` : '');
     $('payoff-list').replaceChildren(...(past.length ? past.map((r) => card(r, ep, ref, false))
       : [h('li', { class: 'fs-empty', text: anyPast ? '前の話までに張った伏線で、条件に合うものはありません（上のチェックで「回収済み」なども出せます）。'
         : '前の話までに張った伏線はありません。' })]));
