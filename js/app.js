@@ -4787,6 +4787,7 @@ stUI = initStory({
   container: $('story'),
   prefs, ask, askText, choose, toast,
   find: (target, label) => openFind(target, label),
+  replace: (t, extra) => openReplace(t, extra),
   copy: (text, label) => copyText(text, label).catch(fail),
   selectAll: (id) => selectAllIn(id),
   paste: (id) => pasteInto(id).catch(fail),
@@ -5032,8 +5033,9 @@ function findInField(direction = 1) {
 
 // ---------- 一括置換 ----------
 
-// 置換は、置換ボタンを押した入力欄（ふつうは本文）の中だけ。範囲は「全文」か「選択した範囲」
-let replaceCtx = null; // { t, start, end }：開いたときの入力欄と選択範囲
+// 置換は、置換ボタンを押した入力欄（ふつうは本文）の中だけ。範囲は「全文」か「選択した範囲」。
+// 呼び出し元が extra（{ label, count(from), run(from, to) }）を渡したときは、範囲に「extra.label」（例：この列の全項目）も出す
+let replaceCtx = null; // { t, start, end, extra }：開いたときの入力欄と選択範囲
 
 function replaceRange(scope) {
   const { t, start, end } = replaceCtx;
@@ -5042,6 +5044,7 @@ function replaceRange(scope) {
 
 function countMatches(from, scope) {
   if (!from || !replaceCtx) return 0;
+  if (scope === 'extra' && replaceCtx.extra) return replaceCtx.extra.count(from);
   const [s, e] = replaceRange(scope);
   return replaceCtx.t.value.slice(s, e).split(from).length - 1;
 }
@@ -5052,18 +5055,22 @@ function updateReplacePreview() {
   $('replace-preview').textContent = form.from.value ? `${n}か所見つかりました` : '';
 }
 
-function openReplace() {
+function openReplace(t = target(), extra = null) {
   const form = $('replace-form');
-  const t = target();
   const start = t.selectionStart;
   const end = t.selectionEnd;
-  replaceCtx = { t, start, end };
+  replaceCtx = { t, start, end, extra };
   const sel = t.value.slice(start, end);
   // 1行だけの短い選択は「置換する文字列」に入れる。長い選択・複数行は「選択した範囲」の中を置換する
   const asRange = end > start && (sel.includes('\n') || [...sel].length > 40);
   form.from.value = end > start && !asRange ? sel : '';
   form.to.value = '';
   form.scope.querySelector('option[value="selection"]').disabled = end <= start;
+  let ex = form.scope.querySelector('option[value="extra"]');
+  if (extra) {
+    if (!ex) { ex = new Option('', 'extra'); form.scope.append(ex); }
+    ex.textContent = extra.label;
+  } else ex?.remove();
   form.scope.value = asRange ? 'selection' : 'all';
   updateReplacePreview();
   $('replace-dialog').showModal();
@@ -5076,6 +5083,11 @@ function runReplace() {
   const to = form.to.value;
   const n = countMatches(from, form.scope.value);
   if (!n) { toast('置換する文字列が見つかりませんでした'); return; }
+  if (form.scope.value === 'extra' && replaceCtx.extra) {
+    replaceCtx.extra.run(from, to);
+    toast(`「${from}」を「${to}」に${n}か所置換しました`);
+    return;
+  }
   const { t } = replaceCtx;
   const [s, e] = replaceRange(form.scope.value);
   // 入力欄の書き換えとして行う（「戻す」で元に戻せる）
@@ -6496,7 +6508,7 @@ const actions = {
   'open-x': () => openReportLink('x'),
   'open-narou-report': () => openReportLink('narou'),
   'auto-indent': runAutoIndent,
-  replace: openReplace,
+  replace: () => openReplace(),
   undo: () => undoRedo('undo'),
   redo: () => undoRedo('redo'),
   'sync-attention': resolveSyncAttention,

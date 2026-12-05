@@ -330,6 +330,21 @@ export function initStory(opts) {
       }, 'tool danger'),
       h('span', { className: 'spacer' }),
       btn('検索', () => { const t = editor(); if (t) opts.find(t, `「${areaName(area)}」の項目`); }),
+      // 置換：書いている項目の中（全文・選択した範囲）か、この列の全項目をまとめて
+      keepFocus(btn('置換', () => {
+        const t = editor();
+        if (!t) return;
+        const all = () => areaPieces(story(), areaId);
+        opts.replace(t, {
+          label: `この列（${areaName(area)}）の全項目`,
+          count: (from) => all().reduce((n, p) => n + p.text.split(from).length - 1, 0),
+          run: (from, to) => {
+            for (const p of all()) if (p.text.includes(from)) p.text = p.text.split(from).join(to);
+            edit();
+            render();
+          },
+        });
+      }, 'tool', '書いている項目、またはこの列の全項目の文字を置き換えます')),
       btn(expandAll ? '折りたたむ' : '全文表示', () => { prefs.set('story.expand', !expandAll); openId = null; render(); }, 'tool',
         expandAll ? 'すべての項目を3行だけ出します（押した項目は広がります）' : 'すべての項目を、行数分の高さで全文を出します'),
       keepFocus(btn('全て選択', () => opts.selectAll(EDITOR))),
