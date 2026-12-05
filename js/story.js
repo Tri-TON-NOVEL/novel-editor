@@ -241,6 +241,15 @@ export function insertPiece(s, areaId, row, afterId = null) {
   return p;
 }
 
+// 項目のすぐ前に、同じ列・同じ行で空の項目を入れる
+export function insertPieceBefore(s, beforeId) {
+  const b = s.pieces.find((x) => x.id === beforeId);
+  if (!b) return null;
+  const p = newPiece(b.areaId, b.row);
+  s.pieces.splice(s.pieces.indexOf(b), 0, p);
+  return p;
+}
+
 // 項目を消す（章のまとまりからも外す）
 export function removePiece(s, pieceId) {
   const p = s.pieces.find((x) => x.id === pieceId);
