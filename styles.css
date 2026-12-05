@@ -1579,3 +1579,6 @@ textarea.text-hl-on { background: transparent !important; position: relative; z-
 .st-body.st-tl .st-grid > .st-row-head.sel { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
 .st-body.st-tl .st-grid-corner { left: 0; z-index: 3; }
 .st-body.st-tl .st-add-row { position: sticky; left: 0; margin-top: 6px; }
+/* 年表（一覧で見る）：上の段は止めたまま、項目の一覧だけをスクロールする（0.97） */
+.st-body.st-tl-l .st-tl-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.st-body.st-tl-l .st-tl-list > * { flex: none; }

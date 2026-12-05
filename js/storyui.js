@@ -111,7 +111,7 @@ export function initStory(opts) {
     // 描き直しても、同じタブなら縦・横のスクロール位置をそのままにする（チェックしても左上へ飛ばない）
     const keep = shownTab === tab ? {
       top: container.querySelector('.st-body')?.scrollTop || 0,
-      wrapTop: container.querySelector('.st-grid-wrap')?.scrollTop || 0,
+      wrapTop: container.querySelector('.st-grid-wrap, .st-tl-list')?.scrollTop || 0,
       left: container.querySelector('.st-grid-wrap')?.scrollLeft || 0,
       list: container.querySelector('.st-pieces')?.scrollTop || 0,
       area: shownArea,
@@ -146,18 +146,20 @@ export function initStory(opts) {
     const sameArea = keep?.area === areaId;
     shownArea = areaId;
     const wrap = body.querySelector('.st-grid-wrap');
+    const tlList = body.querySelector('.st-tl-list'); // 一覧で見るときは、この中だけがスクロールする
     if (keep && !jumpTo) {
       body.scrollTop = keep.top;
       if (wrap) { wrap.scrollTop = keep.wrapTop; wrap.scrollLeft = keep.left; }
+      if (tlList) tlList.scrollTop = keep.wrapTop;
       const list = body.querySelector('.st-pieces');
       if (list && sameArea) list.scrollTop = keep.list;
     }
     // 選んだもの（列・行・項目）が見えるようにスクロールする。表は行・列の見出しが止まっているので、その分よける
     const reveal = (el, center, sideOnly = false) => {
-      const box = wrap || body;
+      const box = wrap || tlList || body;
       const b = box.getBoundingClientRect();
       const r = el.getBoundingClientRect();
-      const topIn = wrap ? body.querySelector('.st-grid-area')?.offsetHeight || 0 : body.querySelector('.st-move-bar')?.offsetHeight || 0;
+      const topIn = wrap ? body.querySelector('.st-grid-area')?.offsetHeight || 0 : tlList ? 0 : body.querySelector('.st-move-bar')?.offsetHeight || 0;
       const leftIn = wrap ? body.querySelector('.st-grid-corner')?.offsetWidth || 0 : 0;
       if (center) {
         box.scrollTop += r.top - (b.top + topIn + (box.clientHeight - topIn - r.height) / 2);
@@ -173,7 +175,24 @@ export function initStory(opts) {
       }
     };
     if (revealCol) { const head = body.querySelector('.st-grid-area.sel'); if (head) reveal(head, false, true); }
-    if (revealPiece) { const el = body.querySelector('.st-card.sel, .st-row-head.sel'); if (el) reveal(el, revealPiece === 'center'); }
+    if (revealPiece) {
+      const el = body.querySelector('.st-card.sel, .st-row-head.sel');
+      if (el) {
+        const center = revealPiece === 'center';
+        reveal(el, center);
+        // 画面の大きさが後から決まる環境（スマホ・読み込み直後など）でも合うよう、描き終わった後にもう一度確かめる
+        if (center) {
+          const again = () => {
+            if (!el.isConnected) return;
+            const box = (wrap || tlList || body).getBoundingClientRect();
+            const r = el.getBoundingClientRect();
+            if (r.top < box.top || r.bottom > box.bottom || r.left < box.left || r.right > box.right) reveal(el, true);
+          };
+          requestAnimationFrame(again);
+          setTimeout(again, 300);
+        }
+      }
+    }
     revealCol = false;
     revealPiece = false;
     jumpTo = null;
@@ -740,6 +759,7 @@ export function initStory(opts) {
         list.append(rowHead(s, r.row, s.areas.every((a) => !r.cells[a.id].length)), box);
       }
       list.append(addRow);
+      body.classList.add('st-tl', 'st-tl-l');
       body.append(list);
       return;
     }
