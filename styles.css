@@ -1554,3 +1554,5 @@ textarea.text-hl-on { background: transparent !important; position: relative; z-
 .st-send-item.here { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
 .st-send-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-body); font-size: 14px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 .st-send-item.here .st-send-text { -webkit-line-clamp: 4; font-weight: 600; }
+.st-send-plan { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--border); border-left: 4px solid var(--ac); border-radius: 6px; background: var(--bg); }
+.st-send-plan[hidden] { display: none; }

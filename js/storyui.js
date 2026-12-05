@@ -3,7 +3,7 @@
 import {
   normalizeStory, areaPieces, addArea, removeArea, splitPiece, mergeWithNext, moveRow, insertRow, removeRow,
   timeline, rowName, pieceChapters, inTimelineOrder, addChapterGroup, chapterPlotText,
-  placePiece, insertPiece, removePiece, moveRowTo, moveTextTo, moveInChapter,
+  placePiece, insertPiece, removePiece, moveRowTo, moveTextTo, moveInChapter, splitOutTo,
 } from './story.js';
 import { countChars } from './format.js';
 
@@ -296,26 +296,46 @@ export function initStory(opts) {
     const to = h('select');
     s.areas.forEach((a) => to.append(new Option(areaName(a) + (a.id === src.areaId ? '（今の列）' : ''), a.id)));
     to.value = s.areas.find((a) => a.id !== src.areaId)?.id || src.areaId;
+    // 時期：「列だけ選ぶ」（この項目を上・中・下に分けて、選んだ部分を新しい行へ）か、年表の行を選ぶ
+    const SPLIT = 'split';
     const when = h('select');
+    when.append(new Option('指定しない（この項目を分けて新しい行へ）', SPLIT));
     const n = Math.max(s.rows.length, src.row + 1);
     for (let r = 0; r < n; r++) when.append(new Option(rowName(s, r), String(r)));
     when.append(new Option('新しい行（いちばん下）', String(n)));
-    when.value = String(src.row);
+    when.value = SPLIT;
     const text = t.value.slice(start, end);
-    // 全部を選んだときは項目ごと移す（移す先の一覧には、元の項目を出さない）
-    const whole = !(t.value.slice(0, start) + t.value.slice(end)).trim();
-    // 移す先の列の項目を並べ、新しい項目が入る場所に印を付ける（行の順で、同じ行の項目の後ろ）
+    const up = t.value.slice(0, start).trim();
+    const down = t.value.slice(end).trim();
+    const whole = !up && !down; // 全部を選んだときは項目ごと移す
+    const nameOf = (id) => areaName(s.areas.find((a) => a.id === id));
+    const plan = h('div', { className: 'st-send-plan' });
     const view = h('div', { className: 'st-send-view' });
     const update = () => {
-      const r = Number(when.value);
+      const split = when.value === SPLIT;
+      // 分け方（上・中・下）
+      plan.hidden = !split || whole;
+      if (split && !whole) {
+        const part = (label, body, cls = '') => h('div', { className: `st-send-item ${cls}` },
+          h('span', { className: 'st-area-tag', textContent: label }),
+          h('div', { className: 'st-send-text', textContent: body }));
+        plan.replaceChildren(
+          up ? part(`上：${nameOf(src.areaId)}・${rowName(s, src.row)}のまま`, up) : null,
+          part(`中：「${nameOf(to.value)}」の新しい行へ移す`, text.trim(), 'here'),
+          down ? part(`下：${nameOf(src.areaId)}・${up ? 'その次の新しい行' : `${rowName(s, src.row)}（1行下がる）`}`, down) : null);
+        plan.style.setProperty('--ac', colorOf(s, src.areaId));
+      }
+      // 移す先の列の項目を並べ、新しい項目が入る場所に印を付ける
+      const r = split ? src.row : Number(when.value);
       const list = areaPieces(s, to.value).filter((p) => !(whole && p.id === src.id));
-      let at = list.findIndex((p) => p.row > r);
+      const newRow = split && !whole;
+      let at = list.findIndex((p) => (newRow && !up ? p.row >= r : p.row > r));
       if (at < 0) at = list.length;
       const item = (p) => h('div', { className: 'st-send-item' + (p.id === src.id ? ' src' : '') },
         h('span', { className: 'st-area-tag', textContent: rowName(s, p.row) + (p.id === src.id ? '・移す元' : '') }),
         h('div', { className: 'st-send-text', textContent: p.text.trim() || '（空の項目）' }));
       const here = h('div', { className: 'st-send-item here' },
-        h('span', { className: 'st-area-tag', textContent: r >= n ? '新しい行' : rowName(s, r) }),
+        h('span', { className: 'st-area-tag', textContent: newRow || r >= n ? '新しい行' : rowName(s, r) }),
         h('div', { className: 'st-send-text', textContent: `▶ ここに入ります\n${text.trim()}` }));
       const rows = list.map(item);
       rows.splice(at, 0, here);
@@ -326,19 +346,24 @@ export function initStory(opts) {
     to.addEventListener('change', update);
     when.addEventListener('change', update);
     update();
-    const ok = await formDialog(`選んだ文字（${countChars(text).all.toLocaleString()}字）を移します。移した文字は、移す先の新しい項目になります。`, [
-      h('label', { className: 'ask-select' }, '移す先', to),
+    const ok = await formDialog(`選んだ文字（${countChars(text).all.toLocaleString()}字）を移します。`, [
+      h('label', { className: 'ask-select' }, '移す先（場面・人物・地域等）', to),
       h('label', { className: 'ask-select' }, '時期（年表の行）', when),
+      plan,
       h('div', { className: 'st-send-head', textContent: '移す先の項目（▶ が入る場所）' }),
       view,
     ], '移す', 'st-send-dialog');
     if (!ok) return;
-    if (when.value === String(n)) s.rows.push('');
-    const moved = moveTextTo(s, src.id, start, end, to.value, Number(when.value));
+    let moved;
+    if (when.value === SPLIT) moved = splitOutTo(s, src.id, start, end, to.value);
+    else {
+      if (when.value === String(n)) s.rows.push('');
+      moved = moveTextTo(s, src.id, start, end, to.value, Number(when.value));
+    }
     if (!moved) return;
     if (!s.pieces.some((p) => p.id === activeId)) activeId = null;
     edit();
-    toast(`「${areaName(s.areas.find((a) => a.id === to.value))}」の${rowName(s, moved.row)}へ移しました`);
+    toast(`「${nameOf(to.value)}」の${rowName(s, moved.row)}へ移しました`);
     render();
   }
 

@@ -274,3 +274,52 @@ export function moveInChapter(c, pieceId, where) {
   if (where === 'top') c.pieceIds.unshift(pieceId); else c.pieceIds.push(pieceId);
   return true;
 }
+
+// 選んだ文字だけを別の列へ移し、元の項目を「上・中・下」に分ける（0.97）。
+//   上：選んだところより前（元の行に残る）／中：選んだ文字（新しい行の、移す先の列へ）／下：後ろ（さらに新しい行の、元の列へ）
+//   先頭から選んだときは「中・下」の2つ（中が新しい行、下は元の行）、文末まで選んだときは「上・中」の2つ。
+//   全部を選んだときは分けずに、同じ行のまま移す先の列へ。戻り値：移した（中の）項目
+export function splitOutTo(s, pieceId, start, end, toAreaId) {
+  const p = s.pieces.find((x) => x.id === pieceId);
+  if (!p || start >= end || !s.areas.some((a) => a.id === toAreaId)) return null;
+  const up = p.text.slice(0, start).replace(/\n+$/, '');
+  const mid = p.text.slice(start, end).replace(/^\n+|\n+$/g, '');
+  const down = p.text.slice(end).replace(/^\n+/, '');
+  const hasUp = !!up.trim();
+  const hasDown = !!down.trim();
+  const r = p.row;
+  if (!hasUp && !hasDown) {
+    p.text = mid;
+    placePiece(s, p.id, toAreaId, r);
+    return p;
+  }
+  const addToChapters = (piece, beforeSelf) => {
+    for (const c of s.chapters) {
+      const k = c.pieceIds.indexOf(p.id);
+      if (k >= 0) c.pieceIds.splice(beforeSelf ? k : k + 1, 0, piece.id);
+    }
+  };
+  let m;
+  if (!hasUp) {
+    // 先頭から：中を新しい行（元の行の上）へ、元の項目は下として残る
+    insertRow(s, r);
+    p.text = down;
+    m = newPiece(toAreaId, r, mid);
+    addToChapters(m, true);
+  } else {
+    insertRow(s, r + 1);
+    if (hasDown) insertRow(s, r + 1);
+    p.text = up;
+    m = newPiece(toAreaId, r + 1, mid);
+    if (hasDown) {
+      const d = newPiece(p.areaId, r + 2, down);
+      s.pieces.splice(s.pieces.indexOf(p) + 1, 0, d);
+      addToChapters(d, false);
+    }
+    addToChapters(m, false);
+  }
+  s.pieces.push(m);
+  placePiece(s, m.id, toAreaId, m.row);
+  fillRows(s);
+  return m;
+}
