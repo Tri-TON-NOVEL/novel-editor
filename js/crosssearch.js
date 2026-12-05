@@ -1,4 +1,4 @@
-// 串刺し検索（0.74）：作品のすべての文字（あらすじ・全体プロット・世界観・登場人物・メモ・伏線・各エピソードの原稿・
+// 串刺し検索（0.74）：作品のすべての文字（あらすじ・全体プロット・ストーリー構成・世界観・登場人物・メモ・伏線・各エピソードの原稿・
 // プロット・フリーメモ・活動報告）をまとめて検索する。画面に関係しない処理だけをここに置く。
 //
 // 検索の単位（AND の判定もこの単位ごと）：
@@ -8,10 +8,12 @@
 import { draftOf, episodeName, SITE_KEYS } from './format.js';
 import { SITES } from './sites/index.js';
 import { CHARACTER_COLUMNS, WORLD_COLUMNS } from './tables.js';
+import { rowName } from './story.js';
 
 export const SEARCH_TARGETS = [
   { key: 'synopsis', label: 'あらすじ', group: 'work' },
   { key: 'outline', label: '全体プロット', group: 'work' },
+  { key: 'story', label: 'ストーリー構成', group: 'work' },
   { key: 'world', label: '世界観・用語', group: 'work' },
   { key: 'characters', label: '登場人物', group: 'work' },
   { key: 'memo', label: 'メモ', group: 'work' },
@@ -70,6 +72,16 @@ export function searchUnits(project, { targets = SEARCH_TARGET_KEYS, sites = SIT
     });
     // 「以降」：章に結び付けない、これから先のプロット（0.97）
     add('outline', '以降', project.outlineRest, { kind: 'outline-rest' }, '全体プロット');
+  }
+  // ストーリー構成（0.97）：項目1つ（列の中の順）と、年表の行の名前1つが、それぞれ1単位
+  if (on.has('story') && project.story) {
+    const st = project.story;
+    for (const a of st.areas || []) {
+      for (const p of (st.pieces || []).filter((x) => x.areaId === a.id)) {
+        add('story', a.name || '（名前なし）', p.text, { kind: 'story', pieceId: p.id }, `ストーリー構成・${rowName(st, p.row)}`);
+      }
+    }
+    (st.rows || []).forEach((label, r) => add('story', label, label, { kind: 'story-row', row: r }, `ストーリー構成・年表の${r + 1}行目の名前`));
   }
   const table = (key, data, columns) => {
     const cat = new Map((data?.categories || []).map((c) => [c.id, c.name]));

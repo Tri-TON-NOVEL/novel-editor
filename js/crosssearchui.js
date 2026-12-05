@@ -38,6 +38,8 @@ export function initCrossSearch(opts) {
   const savedSites = prefs.get('cs.sites', SITES.map(([s]) => s));
   // v4 より前に覚えたチェックには、カクヨムがない（はじめはチェックを入れておく）
   if (!prefs.get('cs.sitesV4', false)) { if (!savedSites.includes('kakuyomu')) savedSites.push('kakuyomu'); prefs.set('cs.sitesV4', true); }
+  // 0.97 でストーリー構成を足した。前に覚えたチェックには入っていないので、はじめはチェックを入れておく
+  if (!prefs.get('cs.storyV1', false)) { if (!savedTargets.includes('story')) { savedTargets.push('story'); prefs.set('cs.targets', savedTargets); } prefs.set('cs.storyV1', true); }
   const box = (group) => SEARCH_TARGETS.filter((t) => t.group === group).map((t) =>
     h('label', {}, Object.assign(h('input', { type: 'checkbox', dataset: { csTarget: t.key } }), { checked: savedTargets.includes(t.key) }), ` ${t.label}`));
   $('cs-targets-work').append(...box('work'));

@@ -4790,6 +4790,7 @@ stUI = initStory({
   copy: (text, label) => copyText(text, label).catch(fail),
   selectAll: (id) => selectAllIn(id),
   paste: (id) => pasteInto(id).catch(fail),
+  selectText: (t, index, length) => jumpToText(t, index, length),
   getProject: () => project,
   changed: () => changed(),
   chapterName: (ch) => chapterName(ch),
@@ -4829,6 +4830,14 @@ function openSearchHit(ref, first) {
       outline.selectRest();
       setView('outline');
       selectInField($('chapters').querySelector('.rest-plot'), index, length);
+      break;
+    case 'story': // ストーリー構成の項目（0.97）：「場面・人物・地域等」でその項目を開き、当たった文字を選ぶ
+      setView('story');
+      if (!stUI.openPiece(ref.pieceId, index, length)) toast('その項目は削除されています');
+      break;
+    case 'story-row': // 年表の行の名前（0.97）：年表でその行を選び、名前の欄の文字を選ぶ
+      setView('story');
+      if (!stUI.openRow(ref.row, index, length)) toast('その行はもうありません');
       break;
     case 'world':
     case 'characters':

@@ -934,5 +934,37 @@ export function initStory(opts) {
     });
   }
 
-  return { render, reset: () => { areaId = null; activeId = null; selected.clear(); } };
+  // 串刺し検索から：その項目を「場面・人物・地域等」で開き、当たった文字を選ぶ。戻り値：開けたか
+  function openPiece(pieceId, index = 0, length = 0) {
+    const p = story().pieces.find((x) => x.id === pieceId);
+    if (!p) return false;
+    areaId = p.areaId;
+    activeId = p.id;
+    openId = p.id;
+    jumpTo = p.id;
+    tab = 'areas';
+    prefs.set('story.tab', tab);
+    render();
+    const t = document.getElementById(EDITOR);
+    if (t) opts.selectText ? opts.selectText(t, index, length) : t.setSelectionRange(index, index + length);
+    return true;
+  }
+
+  // 串刺し検索から：年表でその行を選び、行の名前の欄の文字を選ぶ
+  function openRow(r, index = 0, length = 0) {
+    const s = story();
+    if (!(r >= 0 && r < s.rows.length)) return false;
+    moveRowNo = r;
+    moveId = null;
+    colId = null;
+    revealPiece = 'center';
+    tab = 'timeline';
+    prefs.set('story.tab', tab);
+    render();
+    const label = container.querySelector(`.st-row-head[data-row="${r}"] .st-row-label`);
+    if (label) { label.focus({ preventScroll: true }); label.setSelectionRange(index, index + length); }
+    return true;
+  }
+
+  return { render, openPiece, openRow, reset: () => { areaId = null; activeId = null; selected.clear(); } };
 }
