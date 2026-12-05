@@ -669,10 +669,27 @@ export function initStory(opts) {
       edit();
       render();
     });
+    // チェックした項目に、まとめて状態を入れる（未設定に戻すこともできる）
+    const setTo = h('select', { className: 'st-add-to st-set-status' });
+    setTo.setAttribute('aria-label', 'チェックした項目に入れる状態');
+    setTo.append(new Option('状態を入れる…', ''));
+    for (const st of STATUSES) setTo.append(new Option(st.label, st.value));
+    setTo.append(new Option('未設定に戻す', '-'));
+    setTo.addEventListener('change', () => {
+      const v = setTo.value;
+      if (!v) return;
+      const value = v === '-' ? '' : v;
+      let n = 0;
+      for (const id of selected) { const p = s.pieces.find((x) => x.id === id); if (p) { setStatus(p, value); n++; } }
+      toast(`${n}つの項目を「${value ? statusOf({ status: value }).label : '未設定'}」にしました`);
+      edit();
+      render(); // チェックはそのまま（続けて章に加えたりできる）
+    });
     const count = h('span', { className: 'count' });
     const clear = btn('選択を外す', () => { selected.clear(); render(); });
     updateSelection = () => {
-      count.textContent = selected.size ? `${selected.size}つ選択中` : '項目を選んで章にまとめます';
+      count.textContent = selected.size ? `${selected.size}つ選択中` : 'チェックした項目を章・状態にまとめて設定';
+      setTo.disabled = !selected.size;
       addTo.disabled = !selected.size || !groups.length;
       clear.hidden = !selected.size;
     };
@@ -693,6 +710,7 @@ export function initStory(opts) {
         render();
       }),
       addTo,
+      setTo,
       clear));
     if (!shown.length) {
       body.append(h('p', { className: 'hint', textContent: 'すべての列を隠しています。「列の表示…」で出す列を選んでください。' }));
