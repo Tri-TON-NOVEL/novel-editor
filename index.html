@@ -352,8 +352,10 @@
             <div class="field-head">
               <span class="fs-pane-title">伏線</span>
               <span class="fs-epno" id="fs-epno"></span>
+              <span class="spacer"></span>
+              <button type="button" class="tool" data-find="fs-scroll" title="この話の伏線と、出ている「これまでの伏線」の文字を探します">検索</button>
             </div>
-            <div class="fs-scroll">
+            <div class="fs-scroll" id="fs-scroll" data-find-text>
               <button type="button" class="fs-add" id="fs-add">＋伏線を追加</button>
               <form class="fs-form" id="fs-form" autocomplete="off" hidden>
                 <div class="fs-form-head" id="fs-form-head">伏線を登録</div>
@@ -1165,7 +1167,7 @@
 
 <dialog id="find-dialog" class="ask-dialog">
   <form method="dialog" class="dialog" id="find-form">
-    <h2>この入力欄を検索</h2>
+    <h2 id="find-title">この入力欄を検索</h2>
     <p class="hint" id="find-field-name"></p>
     <label class="stack">検索する文字列 <input name="query" type="search" autocomplete="off" required></label>
     <label class="check"><input name="caseSensitive" type="checkbox"> 大文字・小文字を区別する</label>

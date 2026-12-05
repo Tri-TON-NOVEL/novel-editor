@@ -1609,3 +1609,6 @@ body.hide-replace-synopsis [data-replace-ui="synopsis"],
 body.hide-replace-outline [data-replace-ui="outline"],
 body.hide-replace-story [data-replace-ui="story"],
 body.hide-replace-project-memo [data-replace-ui="project-memo"] { display: none; }
+
+/* 伏線タブの検索で見つけた文字（0.97） */
+::highlight(find-hit) { background: #ffd54a; color: #000; }

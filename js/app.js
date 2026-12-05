@@ -4966,16 +4966,19 @@ const FIND_LABELS = {
   'novel-title': '小説タイトル', 'ep-title': 'エピソードタイトル', body: '本文', foreword: '前書き', afterword: '後書き',
   plot: 'プロット', 'free-memo': 'フリーメモ', synopsis: 'あらすじ', 'project-memo': '作品のメモ',
   'x-text': 'X 投稿文', 'narou-report-title': '活動報告のタイトル', 'narou-report-body': '活動報告の本文',
+  'fs-scroll': 'この話の伏線（と、出している「これまでの伏線」）',
 };
 
 function openFind(targetOrId, label = '') {
   const target = typeof targetOrId === 'string' ? $(targetOrId) : targetOrId;
-  if (!target || !('value' in target)) return;
+  const isField = target && 'value' in target;
+  if (!target || (!isField && !target.hasAttribute('data-find-text'))) return;
   findTarget = target;
-  findCursor = target.selectionStart ?? -1;
+  findCursor = isField ? target.selectionStart ?? -1 : -1;
   const form = $('find-form');
-  const selected = target.value.slice(target.selectionStart ?? 0, target.selectionEnd ?? 0);
+  const selected = isField ? target.value.slice(target.selectionStart ?? 0, target.selectionEnd ?? 0) : String(getSelection() || '');
   if (selected && !selected.includes('\n')) form.query.value = selected;
+  $('find-title').textContent = isField ? 'この入力欄を検索' : 'この欄を検索';
   $('find-field-name').textContent = label || FIND_LABELS[target.id] || target.getAttribute('aria-label') || '入力欄';
   $('find-result').textContent = '';
   const dialog = $('find-dialog');
@@ -5008,11 +5011,48 @@ function revealTextPosition(target, index) {
   target.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 
+// 入力欄ではない、文字が並ぶ場所（data-find-text。エピソードの伏線タブ：0.97）。
+// 見えている文字（ボタン・入力フォーム・見出しを除く）を1つの文字列にして探す。文字のかたまりの境目は改行（またがって当たらない）
+function visibleText(root) {
+  const nodes = [];
+  let text = '';
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => {
+      const p = n.parentElement;
+      return !p || p.closest('button, label, form, h3, .fs-empty') || !p.getClientRects().length ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) { nodes.push({ n, at: text.length }); text += `${n.data}\n`; }
+  return { text, nodes };
+}
+
+function clearFindHighlight() { if (globalThis.CSS?.highlights) CSS.highlights.delete('find-hit'); }
+
+function findInText(direction, query, caseSensitive) {
+  const { text, nodes } = visibleText(findTarget);
+  const source = caseSensitive ? text : text.toLocaleLowerCase('ja');
+  const needle = caseSensitive ? query : query.toLocaleLowerCase('ja');
+  const hits = [];
+  for (let at = source.indexOf(needle); at >= 0; at = source.indexOf(needle, at + needle.length)) hits.push(at);
+  if (!hits.length) { clearFindHighlight(); $('find-result').textContent = '見つかりませんでした。'; return; }
+  const index = direction > 0 ? hits.find((at) => at > findCursor) ?? hits[0] : [...hits].reverse().find((at) => at < findCursor) ?? hits[hits.length - 1];
+  findCursor = index;
+  const hit = nodes.findLast((x) => x.at <= index);
+  const range = document.createRange();
+  range.setStart(hit.n, index - hit.at);
+  range.setEnd(hit.n, Math.min(hit.n.data.length, index - hit.at + query.length));
+  if (globalThis.CSS?.highlights && globalThis.Highlight) CSS.highlights.set('find-hit', new Highlight(range));
+  else { const s = getSelection(); s.removeAllRanges(); s.addRange(range); }
+  hit.n.parentElement.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  $('find-result').textContent = `${hits.indexOf(index) + 1}／${hits.length}件目`;
+}
+
 function findInField(direction = 1) {
   if (!findTarget) return;
   const form = $('find-form');
   const query = form.query.value;
   if (!query) { $('find-result').textContent = '検索する文字を入力してください。'; form.query.focus(); return; }
+  if (!('value' in findTarget)) { findInText(direction, query, form.caseSensitive.checked); return; }
   const source = form.caseSensitive.checked ? findTarget.value : findTarget.value.toLocaleLowerCase('ja');
   const needle = form.caseSensitive.checked ? query : query.toLocaleLowerCase('ja');
   const hits = [];
@@ -6735,6 +6775,9 @@ function bindEvents() {
     } else if (d.ep !== undefined) {
       // 選んだエピソードが今と同じでも、本文の編集画面へ移る（狭い画面ではプロット・メモのタブから本文へ）
       if (reportMode) setReportMode(false);
+      // サブの原稿（アルファ用など）を見ていても、目次から開いたときはメイン投稿サイトの原稿を出す（0.97）。
+      // 目次で検索中は、開いている側の原稿で探した結果なので、その側のまま（当たった場所を選べるように）
+      if (!epSearch && editSite !== project.site) { editSite = project.site; applySite(); }
       selectEpisode(Number(d.ep));
       selectTab('body');
       if (epSearch) jumpToSearchHit(Number(d.ep));
@@ -6769,6 +6812,7 @@ function bindEvents() {
   bindDialog('find-dialog');
   $('find-form').addEventListener('submit', (e) => { e.preventDefault(); findInField(1); });
   $('find-next').addEventListener('click', () => findInField(1));
+  $('find-dialog').addEventListener('close', clearFindHighlight); // 伏線タブの検索で付けた色を消す
   $('find-prev').addEventListener('click', () => findInField(-1));
   $('find-form').query.addEventListener('input', () => { findCursor = -1; $('find-result').textContent = ''; });
 
