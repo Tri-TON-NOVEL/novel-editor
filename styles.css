@@ -1598,3 +1598,14 @@ textarea.text-hl-on { background: transparent !important; position: relative; z-
 :is(.st-status, .st-status-pick)[data-status="withdrawn"] { --st-bg: #eceff1; --st-fg: #546e7a; --st-line: #90a4ae; text-decoration: line-through; }
 :is(.st-status, .st-status-pick)[data-status="hold"]      { --st-bg: #fce4ec; --st-fg: #880e4f; }
 .st-status-pick[data-status="withdrawn"] { text-decoration: none; }
+
+/* 各欄の「置換」ボタンを隠す（設定の「置換ボタン」：0.97） */
+body.hide-replace-foreword [data-replace-ui="foreword"],
+body.hide-replace-afterword [data-replace-ui="afterword"],
+body.hide-replace-plot [data-replace-ui="plot"],
+body.hide-replace-free-memo [data-replace-ui="free-memo"],
+body.hide-replace-report [data-replace-ui="report"],
+body.hide-replace-synopsis [data-replace-ui="synopsis"],
+body.hide-replace-outline [data-replace-ui="outline"],
+body.hide-replace-story [data-replace-ui="story"],
+body.hide-replace-project-memo [data-replace-ui="project-memo"] { display: none; }

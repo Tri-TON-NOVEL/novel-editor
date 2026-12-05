@@ -727,6 +727,24 @@ export function chapterList(container, getChapters, ops) {
   const chapterName = (ch) => ops.name?.(ch) ?? (ch.title || '（無題の章）');
   const chapterLabel = (ch) => ops.label?.(ch) ?? chapterName(ch);
 
+  // 置換：開いているプロットの中か、全体プロットのすべて（全章のプロットと「以降」）をまとめて
+  function replaceBtn(plot) {
+    const b = btn('置換', () => ops.replace?.(plot, {
+      label: ops.rest ? '全体プロットのすべて（全章と「以降」）' : '全体プロットのすべての章',
+      count: (from) => getChapters().reduce((n, c) => n + (c.plot || '').split(from).length - 1, 0)
+        + (ops.rest ? ops.rest.get().split(from).length - 1 : 0),
+      run: (from, to) => {
+        for (const c of getChapters()) if ((c.plot || '').includes(from)) c.plot = c.plot.split(from).join(to);
+        if (ops.rest && ops.rest.get().includes(from)) ops.rest.set(ops.rest.get().split(from).join(to));
+        onChange();
+        render();
+      },
+    }));
+    b.dataset.replaceUi = 'outline'; // 設定の「置換ボタン」で隠せる
+    b.addEventListener('pointerdown', (e) => e.preventDefault()); // 押しても入力欄の選択を動かさない
+    return b;
+  }
+
   function chapterSelect(chapters) {
     const select = h('select');
     select.setAttribute('aria-label', '章を選ぶ');
@@ -766,6 +784,7 @@ export function chapterList(container, getChapters, ops) {
         h('span', { className: 'spacer' }),
         count,
         btn('検索', () => ops.find?.(plot, '「以降」のプロット')),
+        replaceBtn(plot),
         btn('コピー', () => (plot.value ? copy(plot.value, '「以降」のプロット') : toast('プロットは空です')), 'copy')),
       plot);
   }
@@ -857,6 +876,7 @@ export function chapterList(container, getChapters, ops) {
         h('span', { className: 'spacer' }),
         count,
         btn('検索', () => ops.find?.(plot, `「${chapterName(ch)}」の章プロット`)),
+        replaceBtn(plot),
         btn('コピー', () => (ch.plot ? copy(ch.plot, `「${chapterName(ch)}」のプロット`) : toast('プロットは空です')), 'copy')),
       title,
       plot);

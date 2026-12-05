@@ -4736,6 +4736,7 @@ const outline = chapterList($('chapters'), () => project.chapters, {
   removeChapter: (ch) => removeChapter(ch),
   episodeCount: (ch) => episodeCountIn(ch),
   find: (target, label) => openFind(target, label),
+  replace: (t, extra) => openReplace(t, extra),
   // 「以降」：章に結び付けない、これから先のプロット（0.97）
   rest: { get: () => project.outlineRest || '', set: (v) => { project.outlineRest = v; } },
 });
@@ -5823,6 +5824,7 @@ function applyPrefs() {
 // （7.7.5 で「ボタンの一覧」をやめたので、保存済みの episodes の値は読まない。残っていても害はない）
 const UI_PROFILES = { simple: '簡易', detail: '詳細' };
 // 「編集機能」で出し分ける本文の上のボタン（data-max-tool の名前）
+const REPLACE_UI = ['foreword', 'afterword', 'plot', 'free-memo', 'report', 'synopsis', 'outline', 'story', 'project-memo'];
 const EDIT_TOOLS = ['ruby', 'dots', 'image', 'symbols', 'indent', 'find', 'replace', 'image-list'];
 // 章・エピソード（目次）の部品。以前の版の「リスト」は、これらをまとめて隠していた
 const NAV_PARTS = ['nav.add-episode', 'nav.add-chapter', 'nav.grouping', 'nav.sort', 'nav.sort-dir', 'nav.search'];
@@ -5976,6 +5978,8 @@ function applyUiPrefs() {
   // メインでない原稿タブ（サイトごと：0.97）。表示・非表示は renderSiteTabs で決める
   if (project && episode()) renderSiteTabs();
   cls.toggle('hide-nav-ep-menu', !uiPref('nav.ep-menu'));
+  // 各欄の「置換」ボタン（0.97）。ストーリー構成・全体プロットは描き直すので body の class で隠す
+  for (const k of REPLACE_UI) cls.toggle(`hide-replace-${k}`, !uiPref('replace.' + k));
   cls.toggle('hide-status', !uiPref('other.status'));
   // プロット・メモの欄が隠れている状態でそのタブを開いていたら本文へ
   if (cls.contains('hide-side') && document.querySelector('[data-tab="side"][aria-selected="true"]')) selectTab('body');
@@ -6716,6 +6720,8 @@ function bindEvents() {
       }
     } else if (d.copy) {
       copyField(d.copy).catch(fail);
+    } else if (d.replace) { // 置換（エピソードのプロットなど、本文以外の入力欄。0.97）
+      openReplace($(d.replace));
     } else if (d.find) {
       openFind(d.find);
     } else if (d.insert) {

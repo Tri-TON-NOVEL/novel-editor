@@ -21,8 +21,9 @@ function btn(text, onClick, className = 'tool', title = '') {
   return b;
 }
 // 押しても入力欄のカーソル・選択を動かさないボタン
-function keepFocus(b) {
+function keepFocus(b, data) {
   b.addEventListener('pointerdown', (e) => e.preventDefault());
+  if (data) Object.assign(b.dataset, data);
   return b;
 }
 // 一番上へ・一番下へ（棒付きの矢印。本文の「一番上へ」と同じ見た目）
@@ -344,7 +345,7 @@ export function initStory(opts) {
             render();
           },
         });
-      }, 'tool', '書いている項目、またはこの列の全項目の文字を置き換えます')),
+      }, 'tool', '書いている項目、またはこの列の全項目の文字を置き換えます'), { replaceUi: 'story' }),
       btn(expandAll ? '折りたたむ' : '全文表示', () => { prefs.set('story.expand', !expandAll); openId = null; render(); }, 'tool',
         expandAll ? 'すべての項目を3行だけ出します（押した項目は広がります）' : 'すべての項目を、行数分の高さで全文を出します'),
       keepFocus(btn('全て選択', () => opts.selectAll(EDITOR))),
