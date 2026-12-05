@@ -3,7 +3,7 @@
 import {
   normalizeStory, areaPieces, addArea, removeArea, splitPiece, mergeWithNext, moveRow, insertRow, removeRow, swapRow,
   timeline, rowName, pieceChapters, inTimelineOrder, addChapterGroup, chapterPlotText,
-  placePiece, insertPiece, insertPieceBefore, removePiece, moveRowTo, moveTextTo, moveInChapter, splitOutTo,
+  STATUSES, statusOf, setStatus, placePiece, insertPiece, insertPieceBefore, removePiece, moveRowTo, moveTextTo, moveInChapter, splitOutTo,
 } from './story.js';
 import { countChars } from './format.js';
 
@@ -162,8 +162,9 @@ export function initStory(opts) {
       const topIn = wrap ? body.querySelector('.st-grid-area')?.offsetHeight || 0 : tlList ? 0 : body.querySelector('.st-move-bar')?.offsetHeight || 0;
       const leftIn = wrap ? body.querySelector('.st-grid-corner')?.offsetWidth || 0 : 0;
       if (center) {
-        box.scrollTop += r.top - (b.top + topIn + (box.clientHeight - topIn - r.height) / 2);
-        if (wrap && !el.classList.contains('st-row-head')) wrap.scrollLeft += r.left - (b.left + leftIn + (wrap.clientWidth - leftIn - r.width) / 2);
+        // 年表へ移ったとき：その項目を、項目の部分の左上（行・列の見出しのすぐ内側）に合わせる
+        box.scrollTop += r.top - (b.top + topIn + 6);
+        if (wrap && !el.classList.contains('st-row-head')) wrap.scrollLeft += r.left - (b.left + leftIn + 6);
         return;
       }
       if (sideOnly) { /* 列の見出しは止まっているので、横だけ合わせる */ }
@@ -180,6 +181,7 @@ export function initStory(opts) {
       if (el) {
         const center = revealPiece === 'center';
         reveal(el, center);
+        if (center) el.classList.add('st-flash'); // どれを選んだか分かるよう、少し光らせる
         // 画面の大きさが後から決まる環境（スマホ・読み込み直後など）でも合うよう、描き終わった後にもう一度確かめる
         if (center) {
           const again = () => {
@@ -374,7 +376,7 @@ export function initStory(opts) {
         }
         list.scrollTop += t.getBoundingClientRect().top - before;
       });
-      list.append(t);
+      list.append(h('div', { className: 'st-piece-head' }, statusPick(p, `${areaName(area)}の項目 ${i + 1}の状態`)), t);
       // 区切った・足した・年表から開いた項目は、一覧の一番上に出す
       if (jumpTo === p.id) jumpEl = t;
     });
@@ -493,7 +495,8 @@ export function initStory(opts) {
     const head = h('div', { className: 'st-card-head' }, grip, h('label', {}, box),
       showArea ? h('span', { className: 'st-area-tag', textContent: areaName(area) }) : null,
       ...(inChapter.get(p.id) || []).map((c) => h('span', { className: 'st-ch-tag', textContent: c.title || '（無題の章）' })),
-      h('span', { className: 'spacer' }));
+      h('span', { className: 'spacer' }),
+      statusTag(p));
     card.append(head, text);
     // 項目の余白・見出しを押すと、上の「↑」「↓」で動かす項目になる（項目ごとには矢印を付けない）
     if (moveId === p.id) card.classList.add('sel');
@@ -506,6 +509,34 @@ export function initStory(opts) {
       render();
     });
     return card;
+  }
+
+  // 項目の状態（構想・下書き・公開など）を選ぶ欄。選ぶとすぐ保存する（after：選んだ後に描き直すとき）
+  function statusPick(p, label, after = null) {
+    const sel = h('select', { className: 'st-status-pick' });
+    sel.setAttribute('aria-label', label);
+    sel.title = '項目の状態';
+    sel.append(new Option('状態：未設定', ''));
+    for (const st of STATUSES) sel.append(new Option(st.label, st.value));
+    const cur = statusOf(p);
+    sel.value = cur ? cur.value : '';
+    sel.dataset.status = sel.value;
+    sel.addEventListener('change', () => {
+      setStatus(p, sel.value);
+      sel.dataset.status = sel.value;
+      edit();
+      after?.();
+    });
+    return sel;
+  }
+
+  // 状態の印（年表のカード・章の一覧）。未設定なら出さない
+  function statusTag(p) {
+    const st = statusOf(p);
+    if (!st) return null;
+    const tag = h('span', { className: 'st-status', textContent: st.label });
+    tag.dataset.status = st.value;
+    return tag;
   }
 
   // 選んだ項目を消す（上の段の「削除」。文字があるときは確かめる）
@@ -726,6 +757,7 @@ export function initStory(opts) {
       ops = [
         off(btn('一番上へ', () => { if (moveRowTo(s, mp.id, 'top')) done(); }, 'tool', '選んだ項目を一番上の行へ'), mp.row <= 0),
         off(btn('一番下へ', () => { if (moveRowTo(s, mp.id, 'bottom')) done(); }, 'tool', '選んだ項目を一番下の行へ'), mp.row >= last),
+        statusPick(mp, '選んだ項目の状態', () => render()),
         btn('削除', () => deletePiece(s, mp).catch(() => {}), 'tool danger', '選んだ項目を消す'),
       ];
     } else if (mr !== null) {
@@ -856,6 +888,7 @@ export function initStory(opts) {
         };
         const li = h('li', { className: 'st-ch-item' },
           h('span', { className: 'st-area-tag', textContent: `${areaName(area)}・${rowName(s, p.row)}` }),
+          statusTag(p),
           h('span', { className: 'st-ch-text', textContent: snippet(p.text, 80), title: p.text }),
           jumpBtn('top', () => { if (moveInChapter(c, id, 'top')) { edit(); render(); } }, '章の中で一番前へ'),
           btn('↑', () => move(-1), 'tool', '章の中で前へ'),

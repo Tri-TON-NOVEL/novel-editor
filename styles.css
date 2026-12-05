@@ -1582,3 +1582,19 @@ textarea.text-hl-on { background: transparent !important; position: relative; z-
 /* 年表（一覧で見る）：上の段は止めたまま、項目の一覧だけをスクロールする（0.97） */
 .st-body.st-tl-l .st-tl-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 .st-body.st-tl-l .st-tl-list > * { flex: none; }
+/* 年表へ移ったとき、書いていた項目を少し光らせる（0.97） */
+@keyframes st-flash { 0%, 60% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--ac, var(--accent)) 55%, transparent); } 100% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ac, var(--accent)) 25%, transparent); } }
+.st-card.sel.st-flash { animation: st-flash 1.6s ease-out 2; }
+/* ストーリー構成：項目の状態（構想・下書き・公開など。0.97） */
+.st-piece-head { display: flex; justify-content: flex-end; margin: 2px 0 -2px; }
+.st-status-pick { width: auto; min-height: 26px; padding: 1px 6px; font-size: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--st-bg, var(--surface)); color: var(--st-fg, var(--muted)); }
+.st-status { font-size: 11px; padding: 1px 7px; border-radius: 10px; white-space: nowrap; background: var(--st-bg); color: var(--st-fg); border: 1px solid var(--st-line, transparent); }
+:is(.st-status, .st-status-pick)[data-status="idea"]      { --st-bg: #ede7f6; --st-fg: #4527a0; }
+:is(.st-status, .st-status-pick)[data-status="plot"]      { --st-bg: #e3f2fd; --st-fg: #0d47a1; }
+:is(.st-status, .st-status-pick)[data-status="draft"]     { --st-bg: #fff8e1; --st-fg: #8d6e00; }
+:is(.st-status, .st-status-pick)[data-status="revise"]    { --st-bg: #fff3e0; --st-fg: #b04a00; }
+:is(.st-status, .st-status-pick)[data-status="done"]      { --st-bg: #e8f5e9; --st-fg: #1b5e20; }
+:is(.st-status, .st-status-pick)[data-status="published"] { --st-bg: #2e7d32; --st-fg: #ffffff; }
+:is(.st-status, .st-status-pick)[data-status="withdrawn"] { --st-bg: #eceff1; --st-fg: #546e7a; --st-line: #90a4ae; text-decoration: line-through; }
+:is(.st-status, .st-status-pick)[data-status="hold"]      { --st-bg: #fce4ec; --st-fg: #880e4f; }
+.st-status-pick[data-status="withdrawn"] { text-decoration: none; }

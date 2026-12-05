@@ -4,7 +4,7 @@
 //
 // project.story = {
 //   areas:    [{ id, name }],                          地域（並びは配列の順）
-//   pieces:   [{ id, areaId, text, row }],             出来事。同じ地域の中の順番は配列の順。row は年表の行（0から）
+//   pieces:   [{ id, areaId, text, row, status? }],    出来事。同じ地域の中の順番は配列の順。row は年表の行（0から）。status は STATUSES の値（任意）
 //   rows:     [ '行の名前', ... ],                       年表の行の名前（空でもよい）。長さは「いちばん下の出来事の行＋1」以上
 //   chapters: [{ id, title, pieceIds: [], chapterId }], 章のまとまり。chapterId は写した先の全体プロットの章（なければ null）
 // }
@@ -52,6 +52,31 @@ function newPiece(areaId, row, text = '') {
   return { id: makeId(), areaId, text, row };
 }
 
+// 項目の状態（0.97）。pieces[].status に値を入れる（未設定なら持たない＝前の版のデータのまま）。
+// 知らない値（新しい版で増えた状態など）は消さずに残し、画面では「未設定」と同じに扱う
+export const STATUSES = [
+  { value: 'idea', label: '構想' },
+  { value: 'plot', label: 'プロット済' },
+  { value: 'draft', label: '下書き' },
+  { value: 'revise', label: '推敲中' },
+  { value: 'done', label: '完成' },
+  { value: 'published', label: '公開' },
+  { value: 'withdrawn', label: '取り下げ' },
+  { value: 'hold', label: '保留' },
+];
+export const statusOf = (p) => STATUSES.find((x) => x.value === p?.status) || null;
+
+export function setStatus(p, value) {
+  if (!p) return;
+  if (value) p.status = value; else delete p.status;
+}
+
+// 区切った・移した項目は、元の項目の状態を引き継ぐ
+function withStatus(piece, from) {
+  if (from?.status) piece.status = from.status;
+  return piece;
+}
+
 // 行の名前の配列を、いちばん下の出来事の行まで伸ばす
 function fillRows(s) {
   const max = s.pieces.reduce((m, p) => Math.max(m, p.row), -1);
@@ -92,7 +117,7 @@ export function splitPiece(s, pieceId, at) {
   const before = p.text.slice(0, at).replace(/\n+$/, '');
   const after = p.text.slice(at).replace(/^\n+/, '');
   p.text = before;
-  const next = newPiece(p.areaId, p.row + 1, after);
+  const next = withStatus(newPiece(p.areaId, p.row + 1, after), p);
   s.pieces.splice(i + 1, 0, next);
   for (const c of s.chapters) {
     const k = c.pieceIds.indexOf(p.id);
@@ -283,7 +308,7 @@ export function moveTextTo(s, pieceId, start, end, toAreaId, row) {
     return p;
   }
   p.text = rest;
-  const moved = newPiece(toAreaId, rowOf(row), cut.replace(/^\n+|\n+$/g, ''));
+  const moved = withStatus(newPiece(toAreaId, rowOf(row), cut.replace(/^\n+|\n+$/g, '')), p);
   s.pieces.push(moved);
   placePiece(s, moved.id, toAreaId, moved.row);
   return moved;
@@ -327,15 +352,15 @@ export function splitOutTo(s, pieceId, start, end, toAreaId) {
     // 先頭から：中を新しい行（元の行の上）へ、元の項目は下として残る
     insertRow(s, r);
     p.text = down;
-    m = newPiece(toAreaId, r, mid);
+    m = withStatus(newPiece(toAreaId, r, mid), p);
     addToChapters(m, true);
   } else {
     insertRow(s, r + 1);
     if (hasDown) insertRow(s, r + 1);
     p.text = up;
-    m = newPiece(toAreaId, r + 1, mid);
+    m = withStatus(newPiece(toAreaId, r + 1, mid), p);
     if (hasDown) {
-      const d = newPiece(p.areaId, r + 2, down);
+      const d = withStatus(newPiece(p.areaId, r + 2, down), p);
       s.pieces.splice(s.pieces.indexOf(p) + 1, 0, d);
       addToChapters(d, false);
     }
