@@ -6,7 +6,7 @@ import {
   normalize, newProject, makeId, draftOf, SCHEMA_VERSION, SITE_KEYS, PROJECT_INFO_KEYS, LEGACY_SITES,
   missingSites, keepLocalDrafts, keepLocalProjectInfo, keepChapterLevels,
 } from './format.js';
-import { applyEnvironment, environmentSummary, mergePhraseBookIntoPrefs } from './backup.js';
+import { applyEnvironment, environmentSummary, mergeLiveSettings, mergePhraseBookIntoPrefs } from './backup.js';
 
 export const ARCHIVE_FORMAT = 'ayatuzuri-block-backup';
 export const ARCHIVE_VERSION = 1;
@@ -139,6 +139,9 @@ export async function makeArchive(plan = {}) {
   // 表現集（0.97）：自動バックアップ・最新の記録に入れる { items, categories, deleted }。前の版のアプリは読まない（あっても困らない）
   let phrases = null;
   if (plan.phrases) phrases = { blockId: await addBlock('phrases', 'phrases', plan.phrases), count: (plan.phrases.items || []).length };
+  // 設定（0.97：ほかの端末と合わせる、書き換えた日時つきの設定）
+  let settings = null;
+  if (plan.settings) settings = { blockId: await addBlock('settings', 'settings', plan.settings), count: Object.keys(plan.settings.stamps || {}).length };
 
   // 稿だけを少しずつ読む（作品全体の復元ポイントは読まない。iPhone で、一緒に読むとメモリが足りず落ちていた）
   const addVersions = async (p, item, accept = () => true) => {
@@ -258,7 +261,7 @@ export async function makeArchive(plan = {}) {
       await addEpisodes(p, target.episodeIds);
     }
   }
-  if (!environment && !items.length && !phrases) throw new Error('保存する内容が選ばれていません');
+  if (!environment && !items.length && !phrases && !settings) throw new Error('保存する内容が選ばれていません');
 
   const index = {
     format: ARCHIVE_FORMAT, version: ARCHIVE_VERSION, schemaVersion: SCHEMA_VERSION,
@@ -269,6 +272,7 @@ export async function makeArchive(plan = {}) {
     // 前の版のアプリは読まない（あっても困らない）
     ...(plan.live ? { live: plan.live } : {}),
     ...(phrases ? { phrases } : {}),
+    ...(settings ? { settings } : {}),
   };
   const indexBytes = encoder.encode(JSON.stringify(index));
   if (indexBytes.byteLength > MAX_INDEX_BYTES) throw new Error('バックアップの索引が大きすぎます');
@@ -410,6 +414,13 @@ export async function mergeArchivePhrases(archive) {
   return mergePhraseBookIntoPrefs(await readArchiveBlock(archive, blockId));
 }
 
+/** 最新の記録に入っている設定（0.97）のうち、この端末より新しく書き換えたものを使う。戻り値：値が変わった設定の名前 */
+export async function mergeArchiveSettings(archive) {
+  const blockId = archive.index?.settings?.blockId;
+  if (!blockId) return [];
+  return mergeLiveSettings(await readArchiveBlock(archive, blockId));
+}
+
 /** 選択した項目を、ブロック単位で読みながら復元する。 */
 export async function restoreArchive(opened, { selected = null, asNew = false, environmentMode = 'merge' } = {}) {
   const archive = { ...opened, source: bufferedSource(opened.source) };
@@ -422,11 +433,12 @@ export async function restoreArchive(opened, { selected = null, asNew = false, e
   }
   // 表現集（0.97）：入っていれば、この端末の表現集とまとめる（消さない。消した記録は合わせる）
   const phrasesChanged = await mergeArchivePhrases(archive);
+  const settingsChanged = await mergeArchiveSettings(archive); // 設定（0.97）：この端末より新しく書き換えたものだけ
 
   const locals = (await db.all()).map(normalize);
   const byWork = new Map(locals.map((p) => [p.workId, p]));
   const created = new Map();
-  const result = { addedList: [], updatedList: [], keptList: [], environmentResult, phrasesChanged };
+  const result = { addedList: [], updatedList: [], keptList: [], environmentResult, phrasesChanged, settingsChanged };
   const addResult = (list, p) => { if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, title: p.title || '無題' }); };
 
   const targetFor = (remote) => {

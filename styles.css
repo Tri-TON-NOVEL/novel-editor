@@ -1651,3 +1651,10 @@ body.phrase-mode .workspace, body.phrase-mode .toolbar-left, body.phrase-mode .s
 #symbol-edit { width: 100%; box-sizing: border-box; font-size: 1.05em; line-height: 1.6; resize: vertical; }
 #symbol-settings .tool { margin-top: 4px; }
 .symbol-list .hint { padding: 6px 8px; white-space: nowrap; }
+
+/* 0.97：選んだ文字を表現集に登録する画面 */
+.phrase-add-dialog .dialog { display: flex; flex-direction: column; gap: 8px; min-width: min(28em, 86vw); }
+.phrase-add-dialog .phrase-text { max-height: 40vh; overflow-y: auto; }
+.phrase-add-cat { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.phrase-add-cat select { width: auto; flex: 1 1 10em; min-width: 0; max-width: 18em; }
+.phrase-add-dialog .phrase-note { flex: none; width: 100%; box-sizing: border-box; }

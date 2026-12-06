@@ -376,6 +376,12 @@ export function markDirty() {
   prefs.set('sync.dirty', true);
 }
 
+// 最新の記録だけに入れるものを書き換えた印（設定など。0.97）。日時付きのバックアップは作らない
+export function markLiveDirty() {
+  lastEdit = Date.now();
+  if (!liveDirty) { liveDirty = true; prefs.set('sync.liveDirty', true); }
+}
+
 // バックアップは一つずつ順番に行う（自動・編集エピソード保存・バックアップパックを同時に動かさない）。
 // 同時に動くと、パックの作成中に自動バックアップの「完了」が出るなど、どれが終わったのか分からなくなるため
 let queue = Promise.resolve();

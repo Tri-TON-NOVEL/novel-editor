@@ -102,6 +102,63 @@ export function mergeSharedPrefs(remotePrefs) {
   }
 }
 
+// ---------- 設定の同期（0.97） ----------
+// 小説に関係のない設定（リンク・ひな型・記号・表示・アカウントなど）も、端末ごとの最新の記録に入れて、ほかの端末と合わせる。
+// 設定ごとに「この端末で書き換えた日時」を覚え（sync.prefStamps。端末の記録なのでバックアップには入らない）、
+// 受け取ったときは、こちらより新しく書き換えた設定だけを、その値にする（一度も書き換えていない設定は動かさない）。
+// 入れないもの：端末ごとの設定（DEVICE_PREFS）・クライアントID・表現集（別にまとめる）・
+//   クラウドのフォルダ・どの表示（簡易／詳細）を使うか・開いている話やタブ・絞り込み・並べ順など、使っているだけで変わる記録
+const SETTING_STAMPS_KEY = 'sync.prefStamps';
+const LIVE_SKIP = /^(gdrive\.|onedrive\.|cloud\.|ep:|memo:|collapsed:|seeded:|uiActive$|sideTab$|story\.(tab|list|expand)$|cs\.|importSite$|epSort$|payoff\.filter$|fsl\.|backupList\.order$|reportLinks$)|lastFolder/;
+export const isLiveSetting = (key) => !DEVICE_PREFS.test(key) && !CLIENT_ID_PREFS.includes(key) && !PHRASE_KEYS.includes(key) && !LIVE_SKIP.test(key);
+
+function settingStamps() {
+  const v = prefs.get(SETTING_STAMPS_KEY, null);
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+}
+
+/** 設定を書き換えたら、その日時を覚える。onLocalChange(key)：ほかの端末に届ける設定を書き換えたとき */
+export function watchSettings(onLocalChange = () => {}) {
+  prefs.onChange = (key) => {
+    if (!isLiveSetting(key)) return;
+    prefs.set(SETTING_STAMPS_KEY, { ...settingStamps(), [key]: Date.now() });
+    onLocalChange(key);
+  };
+}
+
+/** 最新の記録に入れる設定 { values, stamps }（書き換えた日時のあるものだけ）。なければ null */
+export function liveSettings() {
+  const stamps = Object.fromEntries(Object.entries(settingStamps()).filter(([k, at]) => isLiveSetting(k) && Number(at) > 0));
+  const keys = Object.keys(stamps);
+  if (!keys.length) return null;
+  return { values: Object.fromEntries(keys.map((k) => [k, prefs.get(k, null)])), stamps };
+}
+
+/** 受け取った設定のうち、この端末より新しく書き換えたものを使う。戻り値：値が変わった設定の名前 */
+export function mergeLiveSettings(remote) {
+  const stamps = remote?.stamps;
+  if (!stamps || typeof stamps !== 'object') return [];
+  const values = remote.values && typeof remote.values === 'object' ? remote.values : {};
+  const mine = settingStamps();
+  const changed = [];
+  let any = false;
+  prefs.quiet(() => {
+    for (const [key, at] of Object.entries(stamps)) {
+      const t = Number(at);
+      if (!isLiveSetting(key) || !(t > (Number(mine[key]) || 0))) continue;
+      const value = values[key] === undefined ? null : values[key];
+      if (JSON.stringify(prefs.get(key, null)) !== JSON.stringify(value)) {
+        prefs.set(key, value);
+        changed.push(key);
+      }
+      mine[key] = t; // 同じ日時を覚える（3台目にも、そのまま届ける）
+      any = true;
+    }
+    if (any) prefs.set(SETTING_STAMPS_KEY, mine);
+  });
+  return changed;
+}
+
 export async function makeBackup({ device = null } = {}) {
   const projects = await db.all();
   const allVersions = await versions.all();

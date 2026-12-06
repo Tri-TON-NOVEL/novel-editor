@@ -15,10 +15,11 @@ import {
   // 前の版の .json バックアップ（全体・バックアップパック）を読むためのもの
   fileFormat, isBackup, isPack, parseBackup, restoreBackup, mergeSharedPrefs, environmentSummary, applyEnvironment, backupFileName,
   parseAnyBackup, parseBackupHead, packFromHead, restorePack, PACK_FORMAT,
+  watchSettings, liveSettings,
 } from './backup.js';
 import {
   makeArchive, openArchive, restoreArchive, archiveSourceFromBlob, savePreRestoreArchive, isArchiveSource,
-  readArchiveBlock, bufferedSource, mergeArchivePhrases,
+  readArchiveBlock, bufferedSource, mergeArchivePhrases, mergeArchiveSettings,
   archiveEnvironmentSummary, ARCHIVE_EXT, ARCHIVE_MIME,
 } from './archive.js';
 import * as sync from './sync.js';
@@ -3722,9 +3723,10 @@ async function buildLiveBackup() {
     return p ? { projectId: p.id, episodeIds: t.episodeIds, materials: merged.materials.has(t.workId) } : null;
   }).filter((t) => t && (t.episodeIds.length || t.materials));
   const phrases = phrasesForBackup(); // 表現集（0.97）は毎回まるごと入れる（小さいので）
-  if (!targets.length && !phrases) return null;
+  const settings = liveSettings(); // 設定（0.97）：書き換えた日時のあるものを毎回まるごと入れる（小さいので）
+  if (!targets.length && !phrases && !settings) return null;
   const made = await makeArchive({
-    scope: 'targets', targets, phrases, reason: 'live', appVersion: APP_VERSION,
+    scope: 'targets', targets, phrases, settings, reason: 'live', appVersion: APP_VERSION,
     device: { prefix: sync.prefix(), id: sync.deviceId() },
     live: { coveredFrom: new Date(cumulativeCoveredFrom(cum)).toISOString(), seen: prefObj('sync.liveSeen') },
   });
@@ -3794,6 +3796,18 @@ async function importLive({ f, stamp, archive, dev, at }) {
   if (phrasesChanged) {
     refreshPhrasesView();
     sync.markDirty(); // まとめた表現集を、この端末の記録にも入れる（ほかの端末にも届くように）
+  }
+  // 設定（0.97）：その端末で、この端末より新しく書き換えた設定を使う（聞かない）
+  let settingsChanged = [];
+  try {
+    settingsChanged = await mergeArchiveSettings(archive);
+  } catch (e) {
+    console.warn('最新の記録の設定を読めませんでした', e);
+  }
+  if (settingsChanged.length) {
+    refreshAfterSettings();
+    sync.markLiveDirty(); // 受け取った設定を、この端末の記録にも入れる（3台目にも届くように）
+    toast(`${who} で変えた設定を取り込みました`);
   }
   await flush();
   const projects = await allProjects();
@@ -3892,7 +3906,18 @@ async function importLive({ f, stamp, archive, dev, at }) {
     toast(`${who} で書いた内容を取り込みました：${labels.slice(0, 3).join('、')}${labels.length > 3 ? ` ほか${labels.length - 3}件` : ''}`);
   }
   finish();
-  return take.length > 0 || phrasesChanged;
+  return take.length > 0 || phrasesChanged || settingsChanged.length > 0;
+}
+
+// ほかの端末から受け取った設定を、画面に反映する（表示・作品メニューの順・ひな型・リンク・記号・表現集）
+function refreshAfterSettings() {
+  applyProjectNavOrder();
+  applyPrefs();
+  renderTemplateSelects();
+  renderReportLinks();
+  if ($('links-menu').open) buildLinksMenu();
+  renderSymbolList();
+  refreshPhrasesView();
 }
 
 async function openSyncTargets() {
@@ -4850,6 +4875,15 @@ function phrasesForBackup() {
   return phraseBookEmpty(book) ? null : book;
 }
 
+// エピソードの入力欄で選んだ文字を、表現集に登録する（0.97）。
+// 本文・前書き・後書きのほか、最後に触った入力欄（プロット・メモなど）で選んでいれば、そちらを使う
+function addSelectionToPhrases() {
+  const picked = (t) => (t && !t.closest('dialog') && typeof t.selectionStart === 'number' ? t.value.slice(t.selectionStart, t.selectionEnd) : '');
+  const text = [lastEditable, target()].map(picked).find((s) => s.trim()) || '';
+  if (!text.trim()) { toast('表現集に登録する文字を選択してから押してください'); return; }
+  return phrasesUI.addFromText(text.trim());
+}
+
 function setPhraseMode(on) {
   document.body.classList.toggle('phrase-mode', on);
   $('phrasebook').hidden = !on;
@@ -5483,7 +5517,7 @@ function templates() {
     if (prefs.get('seeded:' + kind, false)) continue;
     if (!stored.some((t) => t.kind === kind)) stored.push(...structuredClone(DEFAULT_TEMPLATES.filter((t) => t.kind === kind)));
     prefs.set('seeded:' + kind, true);
-    prefs.set('templates', stored);
+    prefs.quiet(() => prefs.set('templates', stored)); // 初期のひな型を足しただけ（ほかの端末の設定を上書きしない）
   }
   return stored;
 }
@@ -6011,7 +6045,7 @@ function applyPrefs() {
 const UI_PROFILES = { simple: '簡易', detail: '詳細' };
 // 「編集機能」で出し分ける本文の上のボタン（data-max-tool の名前）
 const REPLACE_UI = ['foreword', 'afterword', 'plot', 'free-memo', 'report', 'synopsis', 'outline', 'story', 'project-memo'];
-const EDIT_TOOLS = ['ruby', 'dots', 'image', 'symbols', 'indent', 'find', 'replace', 'image-list'];
+const EDIT_TOOLS = ['ruby', 'dots', 'image', 'symbols', 'phrase', 'indent', 'find', 'replace', 'image-list'];
 // 章・エピソード（目次）の部品。以前の版の「リスト」は、これらをまとめて隠していた
 const NAV_PARTS = ['nav.add-episode', 'nav.add-chapter', 'nav.grouping', 'nav.sort', 'nav.sort-dir', 'nav.search'];
 // 「簡易」の初期値（最初に作るときだけ使う。あとは自由に変えられる）
@@ -6032,7 +6066,7 @@ function uiProfiles() {
     // 以前の版の表示設定は「詳細」に引き継ぐ
     const detail = { ...(prefs.get('ui', {}) || {}), font: prefs.get('font', 'serif'), fontSize: prefs.get('fontSize', '18'), episodes: 'full' };
     all = { simple: { ...detail, ...SIMPLE_PRESET }, detail };
-    prefs.set('uiProfiles', all);
+    prefs.quiet(() => prefs.set('uiProfiles', all)); // 初めて作るだけ（ほかの端末の設定を上書きしない）
   }
   const out = { simple: {}, detail: {}, ...all };
   // 6.0 より前の「目次の活動報告」を隠していた表示は、「活動報告タブ」も隠す
@@ -6686,6 +6720,7 @@ const actions = {
   'mode-write': () => setPhraseMode(false),
   'mode-phrases': () => setPhraseMode(true),
   'mode-toggle': () => setPhraseMode(!document.body.classList.contains('phrase-mode')),
+  'add-phrase': () => addSelectionToPhrases(),
   'nav-back': () => navGo(-1),
   'nav-forward': () => navGo(1),
   'copy-episode-notes': openEpisodeNotesCopy,
@@ -6897,7 +6932,8 @@ function bindEvents() {
     if (e.target.matches('textarea, input[type="text"], input[type="url"]') && !e.target.closest('dialog')) lastEditable = e.target;
   });
   // 戻す／やり直すボタンを押しても入力欄からフォーカスが外れないようにする
-  document.querySelectorAll('.history').forEach((b) => b.addEventListener('pointerdown', (e) => e.preventDefault()));
+  // 「表現」（0.97）も、押したときに入力欄の選択を外さない
+  document.querySelectorAll('.history, [data-action="add-phrase"]').forEach((b) => b.addEventListener('pointerdown', (e) => e.preventDefault()));
 
   renderSymbolList();
   // 設定の「記号」（ひな型タブ）：書き換えたらすぐ保存して、記号のメニューを作り直す
@@ -7299,6 +7335,8 @@ async function init() {
   renderTemplateSelects();
   activeProvider()?.preload();
   await migrate();
+  // 設定を書き換えたら、ほかの端末にも届ける（最新の記録に入れる。0.97）
+  watchSettings(() => sync.markLiveDirty());
 
   let p = null;
   const id = prefs.get('currentId');

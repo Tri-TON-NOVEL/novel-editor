@@ -47,13 +47,20 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
     saveItems(list);
   }
 
-  async function addCategory() {
+  // 名前を聞いてカテゴリーを作る。作ったカテゴリー（やめた・同じ名前があるときは null）
+  async function createCategory() {
     const name = (await askText('カテゴリーの名前（例：笑い、表情、情景）', '', { ok: '追加' }))?.trim();
-    if (!name) return;
+    if (!name) return null;
     const list = cats();
-    if (list.some((c) => c.name === name)) { toast(`「${name}」はもうあります`); return; }
+    if (list.some((c) => c.name === name)) { toast(`「${name}」はもうあります`); return null; }
     const c = newPhraseCategory(name);
     saveCats([...list, c]);
+    return c;
+  }
+
+  async function addCategory() {
+    const c = await createCategory();
+    if (!c) return;
     filterCat = c.id;
     addCat = c.id;
     render();
@@ -186,5 +193,64 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
     if (focusInput) add.input.focus();
   }
 
-  return { render, focusInput: () => root.querySelector('.phrase-input')?.focus() };
+  /**
+   * エピソードの入力欄で選んだ文字を、表現集に登録する画面（0.97）。
+   * カテゴリーを選んで（その場で追加もできる）「登録」。登録したら true、やめたら false
+   */
+  function addFromText(selected) {
+    return new Promise((resolve) => {
+      const dlg = h('dialog', { className: 'ask-dialog phrase-add-dialog' });
+      const text = h('textarea', { className: 'phrase-text', value: selected, rows: 2, spellcheck: false });
+      text.setAttribute('aria-label', '登録する表現');
+      text.addEventListener('input', () => autoGrow(text));
+      const list = cats();
+      const sel = catOptions(list, addCat);
+      sel.setAttribute('aria-label', 'カテゴリー');
+      const addBtn = btn('カテゴリー追加', async () => {
+        const c = await createCategory();
+        if (!c) return;
+        sel.append(new Option(c.name, c.id));
+        sel.value = c.id;
+      }, 'tool');
+      const note = h('input', { type: 'text', className: 'phrase-note', placeholder: 'メモ（使いたい場面・出典など）', autocomplete: 'off' });
+      note.setAttribute('aria-label', 'メモ');
+      const cancel = h('button', { type: 'button', textContent: 'キャンセル' });
+      const ok = h('button', { type: 'submit', textContent: '登録', className: 'primary' });
+      const form = h('form', { method: 'dialog', className: 'dialog' },
+        h('p', { className: 'ask-message', textContent: '表現集に登録' }),
+        text,
+        h('div', { className: 'phrase-add-cat' }, sel, addBtn),
+        note,
+        h('div', { className: 'dialog-foot' }, cancel, ok));
+      dlg.append(form);
+      document.body.append(dlg);
+      let done = false;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        if (dlg.open) dlg.close();
+        for (const t of dlg.querySelectorAll('#toast')) document.body.append(t); // お知らせを外へ戻してから消す（dialogs.js と同じ）
+        dlg.remove();
+        resolve(result);
+      };
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const value = text.value.replace(/\s+$/, '');
+        if (!value.trim()) { text.focus(); return; }
+        saveItems([...items(), newPhrase({ text: value, categoryId: sel.value, note: note.value.trim() })]);
+        addCat = sel.value; // 次に登録するときも、同じカテゴリーを最初に選んでおく
+        const name = list.concat(cats()).find((c) => c.id === sel.value)?.name || '未分類';
+        toast(`表現集（${name}）に登録しました`);
+        if (!root.hidden) render();
+        finish(true);
+      });
+      cancel.addEventListener('click', () => finish(false));
+      dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
+      dlg.showModal();
+      autoGrow(text);
+      sel.focus();
+    });
+  }
+
+  return { render, addFromText, focusInput: () => root.querySelector('.phrase-input')?.focus() };
 }

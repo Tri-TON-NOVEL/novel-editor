@@ -47,7 +47,7 @@ export function initImport(ctx) {
     // 以前の版で保存した区切り条件を、そのまま新しい書式リストへ移す。
     const old = ctx.prefs.get('importPresets', []) || [];
     const migrated = old.map((p) => ({ id: p.id, name: p.name, type: 'rules', rules: p.rules, updatedAt: p.updatedAt || '' }));
-    if (migrated.length) ctx.prefs.set('importFormats', migrated);
+    if (migrated.length) ctx.prefs.quiet(() => ctx.prefs.set('importFormats', migrated)); // 移しただけ（ほかの端末の設定を上書きしない）
     return migrated;
   }
 

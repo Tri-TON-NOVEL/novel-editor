@@ -265,6 +265,7 @@ export const versions = {
 };
 
 // 小さな設定値は localStorage に置く（使えなくても動くようにする）
+let quietDepth = 0;
 export const prefs = {
   get(key, fallback = null) {
     try {
@@ -273,9 +274,25 @@ export const prefs = {
     } catch { return fallback; }
   },
   set(key, value) {
-    try { localStorage.setItem('novel-editor:' + key, JSON.stringify(value)); } catch { /* 保存できなくても続行 */ }
+    let changed = false;
+    try {
+      const k = 'novel-editor:' + key;
+      const text = JSON.stringify(value);
+      changed = localStorage.getItem(k) !== text;
+      localStorage.setItem(k, text);
+    } catch { /* 保存できなくても続行 */ }
     scheduleEnvironmentSave();
+    // 0.97：値が変わったら知らせる（ほかの端末に届ける設定の、書き換えた日時を覚えるため）。quiet の中では知らせない
+    if (changed && !quietDepth && prefs.onChange) {
+      try { prefs.onChange(key); } catch (e) { console.warn(e); }
+    }
   },
+  /** fn の中で書いた設定は「利用者が書き換えた」と扱わない（初めて使うときの初期値・ほかの端末から受け取った値など） */
+  quiet(fn) {
+    quietDepth++;
+    try { return fn(); } finally { quietDepth--; }
+  },
+  onChange: null,
   // すべての設定値（バックアップ用）
   entries() {
     const out = {};
