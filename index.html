@@ -19,6 +19,10 @@
 <header class="toolbar">
   <button type="button" class="drawer-toggle" data-action="toggle-drawer" aria-label="目次" title="目次" data-icon="menu">☰ 目次</button>
   <div class="brand" title="文（あや）と文（あや）で綾（あや）を綴る。"><img class="brand-icon" src="icons/header-icon.png?v=90" alt="" aria-hidden="true">あや綴り</div>
+  <div class="screen-nav" id="screen-nav">
+    <button type="button" class="history" data-action="nav-back" id="nav-back" title="前の画面へ戻る" aria-label="前の画面へ戻る" disabled>←</button>
+    <button type="button" class="history" data-action="nav-forward" id="nav-forward" title="次の画面へ進む" aria-label="次の画面へ進む" disabled>→</button>
+  </div>
   <nav class="actions toolbar-left">
     <!-- 0.97：「作品」は作品全般（作品の選択・ファイルの開く／保存）、「小説」は開いている小説ごとの操作（インポート・エクスポートも） -->
     <details class="menu" id="work-menu">
@@ -53,6 +57,7 @@
   <div class="status" id="status" aria-live="polite"></div>
   <button type="button" class="warn" id="sync-attention" data-action="sync-attention" hidden></button>
   <nav class="actions toolbar-right">
+    <button type="button" class="sync-save" id="sync-save-btn" data-action="sync-save" data-icon="save" title="この端末の最新の記録をサーバに上書き保存（Ctrl+S／⌘S）">編集エピソード保存</button>
     <details class="menu" id="links-menu">
       <summary>リンク</summary>
       <div class="menu-list" id="links-menu-list"></div>
@@ -128,7 +133,6 @@
     <section class="view" id="view-episode">
       <!-- 原稿の切り替え（なろう用／アルファ用）と、エピソードの操作 -->
       <div class="site-bar">
-        <button type="button" class="sync-save" id="sync-save-btn" data-action="sync-save" data-icon="save" title="この端末の最新の記録をサーバに上書き保存（Ctrl+S／⌘S）">編集エピソード保存</button>
         <div class="site-tabs" role="tablist" aria-label="編集する原稿">
           <button type="button" role="tab" data-edit-site="narou">なろう用</button>
           <button type="button" role="tab" data-edit-site="kakuyomu">カクヨム用</button>
@@ -1275,7 +1279,9 @@
       <legend>上部バー</legend>
       <label><input type="checkbox" data-ui="editor.file"> 作品</label>
       <label><input type="checkbox" data-ui="editor.novel"> 小説</label>
+      <label><input type="checkbox" data-ui="editor.screen-nav"> 戻る・進む</label>
       <label><input type="checkbox" data-ui="editor.links"> リンク</label>
+      <label><input type="checkbox" data-ui="other.sync-save"> 編集エピソード保存</label>
       <label><input type="checkbox" data-ui="novel.workcodes"> 小説 → 投稿サイト情報</label>
     </fieldset>
     <fieldset class="checks">
@@ -1431,7 +1437,6 @@
     <fieldset class="checks">
       <legend>その他</legend>
       <label><input type="checkbox" data-ui="other.status"> 保存状態ラベル</label>
-      <label><input type="checkbox" data-ui="other.sync-save"> 編集エピソード保存</label>
     </fieldset>
     </div>
     <fieldset id="iphone-max" hidden>

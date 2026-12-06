@@ -69,6 +69,7 @@ export function searchUnits(project, { targets = SEARCH_TARGET_KEYS, sites = SIT
     project.chapters.forEach((ch, i) => {
       const name = ch.title || `（名前なしの章 ${i + 1}）`;
       add('outline', name, [ch.title, ch.plot].filter(Boolean).join('\n'), { kind: 'outline', chapterId: ch.id, titleLen: ch.title ? ch.title.length + 1 : 0 }, `第${i + 1}章`);
+      add('outline', name, ch.plotLog, { kind: 'outline-log', chapterId: ch.id }, `第${i + 1}章の履歴`); // 章の履歴（0.97）
     });
     // 「以降」：章に結び付けない、これから先のプロット（0.97）
     add('outline', '以降', project.outlineRest, { kind: 'outline-rest' }, '全体プロット');

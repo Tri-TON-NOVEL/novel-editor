@@ -163,7 +163,9 @@ button.warn { background: #fff4d6; border-color: #e0b84a; color: #6b4e00; }
 .menu-list hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; width: 100%; }
 .menu-list .menu-label { font-size: 12px; color: var(--muted); padding: 6px 12px 2px; }
 /* 「保存」ボタン：「設定」の右に、ボタンの間隔2つ分ほど離して置く */
-.site-bar .sync-save { margin-right: 16px; }
+.toolbar .sync-save { white-space: nowrap; }
+.screen-nav { display: flex; gap: 2px; }
+.screen-nav .history { padding: 6px 10px; }
 /* 「保存」ボタン：まだ自動バックアップに入っていない変更があるときは目立たせる */
 .sync-save.unsaved { border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .menu-list .menu-head { font-size: 12px; font-weight: 700; color: var(--muted); padding: 8px 12px 2px; border-top: 1px solid var(--border); margin-top: 4px; }
@@ -573,6 +575,12 @@ body.short-story .nav-add, body.short-story #ep-grouping { display: none; }
 .chapter-bar .toc-check input { width: 17px; height: 17px; accent-color: var(--accent); }
 .chapter-editor .chapter-title { font-family: var(--font-body); font-size: 18px; }
 .chapter-editor .chapter-plot { flex: 1; min-height: 0; font-size: max(16px, calc(var(--body-size) - 2px)); line-height: 1.8; }
+/* 章の履歴（エピソードへ移した文章がたまる：0.97）。プロット2：履歴1 の高さ */
+.chapter-editor .chapter-plot:not(.rest-plot) { flex: 2; min-height: 8em; }
+.chapter-editor .chapter-log { flex: 1; min-height: 6em; font-size: max(15px, calc(var(--body-size) - 3px)); line-height: 1.7; }
+.chapter-send { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chapter-send select { flex: 0 1 auto; min-width: 10em; max-width: 24em; }
+.chapter-send-label { font-size: 13px; color: var(--muted, #666); }
 .cat-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .cat-head .spacer { flex: 1; }
 .add-cat { align-self: flex-start; border-style: dashed; }

@@ -1116,6 +1116,68 @@ function setView(next) {
   if (view === 'search') csUI?.show();
   renderEpisodeList();
   document.body.classList.remove('drawer-open');
+  navRecord();
+}
+
+// ---------- 画面の「←」「→」（0.97） ----------
+// ブラウザーの戻る・進むと同じ考え方。覚えるのは、開いた画面（あらすじ・全体プロットなど）と、エピソードならどの話か。
+// 作品を替えたら消す（ほかの作品の画面へは戻らない）。この端末のこの画面の間だけ（保存しない）
+const NAV_MAX = 100;
+let navStack = [];
+let navPos = -1;
+let navMoving = false;
+
+function navHere() {
+  return { view, epId: view === 'episode' ? project?.episodes[epIndex]?.id ?? null : null };
+}
+
+function navRecord() {
+  if (navMoving || !project) return;
+  const s = navHere();
+  const cur = navStack[navPos];
+  if (cur && cur.view === s.view && cur.epId === s.epId) return;
+  navStack = navStack.slice(0, navPos + 1); // 戻ったところから別の画面へ行ったら、先の分は消す
+  navStack.push(s);
+  if (navStack.length > NAV_MAX) navStack.shift();
+  navPos = navStack.length - 1;
+  renderNavButtons();
+}
+
+function navReset() {
+  navStack = [];
+  navPos = -1;
+  renderNavButtons();
+}
+
+function renderNavButtons() {
+  const back = $('nav-back');
+  const fwd = $('nav-forward');
+  if (back) back.disabled = navPos <= 0;
+  if (fwd) fwd.disabled = navPos >= navStack.length - 1;
+}
+
+function navGo(delta) {
+  if (!project) return;
+  let pos = navPos + delta;
+  while (pos >= 0 && pos < navStack.length) {
+    const s = navStack[pos];
+    const i = s.epId ? project.episodes.findIndex((e) => e.id === s.epId) : -1;
+    if (s.epId && i < 0) { // 削除した話は飛ばす
+      navStack.splice(pos, 1);
+      if (pos <= navPos) navPos--;
+      if (delta < 0) pos--;
+      continue;
+    }
+    navMoving = true;
+    try {
+      if (reportMode) setReportMode(false);
+      if (s.epId) selectEpisode(i);
+      else setView(s.view);
+    } finally { navMoving = false; }
+    navPos = pos;
+    break;
+  }
+  renderNavButtons();
 }
 
 function selectEpisode(i) {
@@ -1130,6 +1192,7 @@ function showProject(p, handle = null) {
   if (project?.id !== p.id) fsUI?.reset(); // 伏線の編集中の欄も消す
   if (project?.id !== p.id) csUI?.reset(); // 串刺し検索の結果も消す
   if (project?.id !== p.id) stUI?.reset(); // ストーリー構成で選んでいた地域・出来事も消す
+  if (project?.id !== p.id) navReset(); // 画面の「←」「→」の履歴も消す
   // v3 までの作品を初めて開いたときは、移行する前の状態を作品全体のバックアップ版に残す（v4）
   if (p && !Array.isArray(p.sites) && p.id) savePreMigrationVersion(p).catch(() => {});
   project = normalize(p);
@@ -4739,6 +4802,17 @@ const outline = chapterList($('chapters'), () => project.chapters, {
   replace: (t, extra) => openReplace(t, extra),
   // 「以降」：章に結び付けない、これから先のプロット（0.97）
   rest: { get: () => project.outlineRest || '', set: (v) => { project.outlineRest = v; } },
+  // 章のプロットで選んだ文章を、エピソードのプロットの最後へ写す（0.97）。戻り値は履歴に付ける話のタイトル（できなければ null）
+  episodes: () => project.episodes.map((ep, i) => ({ id: ep.id, chapterId: ep.chapterId || '', label: episodeName(ep) })), // 名前は目次と同じ
+  sendToEpisode: (episodeId, text) => {
+    const ep = project.episodes.find((e) => e.id === episodeId);
+    if (!ep) { toast('そのエピソードは見つかりません', true); return null; }
+    const cur = ep.plot || '';
+    ep.plot = cur ? `${cur.replace(/\n+$/, '')}\n${text}` : text;
+    touchEpisode(ep);
+    if (ep === episode()) showEpisode(); // 開いている話なら、プロット欄にも出す
+    return episodeName(ep, project.site);
+  },
 });
 // 設定・登場人物の「テキストに書き出す」→「ファイルに保存」
 const tableOpts = {
@@ -4828,6 +4902,12 @@ function openSearchHit(ref, first) {
       else selectInField(box.querySelector('.chapter-plot'), index - ref.titleLen, length);
       break;
     }
+    case 'outline-log': // 全体プロットの章の履歴（0.97）
+      if (!project.chapters.some((c) => c.id === ref.chapterId)) { toast('その章は削除されています'); return; }
+      outline.select(ref.chapterId);
+      setView('outline');
+      selectInField($('chapters').querySelector('.chapter-log'), index, length);
+      break;
     case 'outline-rest': // 全体プロットの「以降」（0.97）
       outline.selectRest();
       setView('outline');
@@ -5953,6 +6033,7 @@ const UI_TARGETS = {
   'editor.file': () => $('work-menu'), // 「作品」メニュー（0.96 までの「ファイル」）
   'editor.novel': () => $('novel-menu'), // 「小説」メニュー（0.97）
   'editor.links': () => $('links-menu'),
+  'editor.screen-nav': () => $('screen-nav'), // 画面の「←」「→」（0.97）
   'novel.synopsis': () => document.querySelector('.nav-item[data-view="synopsis"]'),
   'novel.outline': () => document.querySelector('.nav-item[data-view="outline"]'),
   'novel.story': () => document.querySelector('.nav-item[data-view="story"]'),
@@ -6529,6 +6610,8 @@ const actions = {
   'backup-pack-create': () => openBackupPackCreate().catch(fail),
   'backup-pack-open': () => openBackupPackFile().catch(fail),
   'sync-save': () => saveNow(),
+  'nav-back': () => navGo(-1),
+  'nav-forward': () => navGo(1),
   'copy-episode-notes': openEpisodeNotesCopy,
   'ep-open': () => epOpen(), // 「ファイル」→「開く」：設定の「ファイル」タブの保存先に従う（0.78）
   'ep-save-as': () => fileSaveAs().catch(fail),

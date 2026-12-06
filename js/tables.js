@@ -722,6 +722,7 @@ export function chapterList(container, getChapters, ops) {
   let current = 0;
   // 「以降」（章に結び付かない、これから先のプロット：0.97）。ops.rest = { get() → 文字, set(文字) }。プルダウンの最後に出す
   const REST = 'rest';
+  let lastSendEp = ''; // 最後に「エピソードへ移す」で選んだ話（0.97）
   let onRest = false;
   // 名前と印は呼び出し側に合わせる（カクヨムだけの作品では大見出し・小見出し：0.97）
   const chapterName = (ch) => ops.name?.(ch) ?? (ch.title || '（無題の章）');
@@ -861,6 +862,58 @@ export function chapterList(container, getChapters, ops) {
     updateCount();
     plot.addEventListener('input', () => { ch.plot = plot.value; updateCount(); onChange(); });
 
+    // 履歴（0.97）：エピソードへ移した文章が【話のタイトル】付きで下へたまる。自由に書き直せる。空なら項目ごと消す（前の版と同じ形）
+    const logCount = h('span', { className: 'count' });
+    const log = h('textarea', { className: 'chapter-log', value: ch.plotLog || '', spellcheck: false,
+      placeholder: '章のプロットで文章を選び、「エピソードへ移す」を押すと、ここへ【移した先の話のタイトル】付きで下へたまっていきます（自由に書き直せます）' });
+    log.setAttribute('aria-label', 'この章の履歴');
+    const updateLogCount = () => { logCount.textContent = `${countChars(log.value).all.toLocaleString()}字`; };
+    updateLogCount();
+    log.addEventListener('input', () => {
+      if (log.value) ch.plotLog = log.value; else delete ch.plotLog;
+      updateLogCount();
+      onChange();
+    });
+
+    // 選んだ文章をエピソードのプロットへ写し、章のプロットからは履歴へ移す（0.97）
+    let sendRow = null;
+    if (ops.episodes && ops.sendToEpisode) {
+      const eps = ops.episodes();
+      const epSel = h('select', { className: 'chapter-send-ep' });
+      epSel.setAttribute('aria-label', '移す先のエピソード');
+      eps.forEach((e) => epSel.append(new Option(e.label, e.id)));
+      const mine = eps.find((e) => e.chapterId === ch.id);
+      epSel.value = eps.some((e) => e.id === lastSendEp) ? lastSendEp : (mine || eps[0])?.id ?? '';
+      epSel.disabled = !eps.length;
+      const send = btn('エピソードへ移す', () => {
+        const s = plot.selectionStart;
+        const e = plot.selectionEnd;
+        const text = plot.value.slice(s, e);
+        if (!text.trim()) { toast('章のプロットで、移す文章を選んでください'); plot.focus(); return; }
+        if (!epSel.value) { toast('移す先のエピソードがありません'); return; }
+        lastSendEp = epSel.value;
+        const title = ops.sendToEpisode(epSel.value, text.replace(/^\n+|\n+$/g, ''));
+        if (title == null) return;
+        let before = plot.value.slice(0, s);
+        let after = plot.value.slice(e);
+        if (before.endsWith('\n') && after.startsWith('\n')) after = after.slice(1); // 行ごと移したときに空行を残さない
+        else if (!before && after.startsWith('\n')) after = after.slice(1);
+        ch.plot = before + after;
+        const prev = (ch.plotLog || '').replace(/\n+$/, '');
+        ch.plotLog = `${prev ? `${prev}\n` : ''}【${title}】\n${text.replace(/^\n+|\n+$/g, '')}`;
+        onChange();
+        render();
+        const newLog = container.querySelector('.chapter-log');
+        if (newLog) newLog.scrollTop = newLog.scrollHeight;
+        const newPlot = container.querySelector('.chapter-plot');
+        if (newPlot) { newPlot.focus(); newPlot.setSelectionRange(s, s); }
+        toast(`「${title}」のプロットへ写し、章の履歴へ移しました`);
+      }, 'tool', '章のプロットで選んだ文章を、選んだエピソードのプロットの最後へ写し、章のプロットからは下の「履歴」へ移します');
+      send.addEventListener('pointerdown', (e) => e.preventDefault()); // 押しても章のプロットの選択を動かさない
+      send.disabled = !eps.length;
+      sendRow = h('div', { className: 'chapter-send' }, h('span', { className: 'chapter-send-label', textContent: '選んだ部分を' }), epSel, send);
+    }
+
     container.replaceChildren(
       h('div', { className: 'chapter-bar' },
         select,
@@ -879,7 +932,15 @@ export function chapterList(container, getChapters, ops) {
         replaceBtn(plot),
         btn('コピー', () => (ch.plot ? copy(ch.plot, `「${chapterName(ch)}」のプロット`) : toast('プロットは空です')), 'copy')),
       title,
-      plot);
+      plot,
+      ...(sendRow ? [sendRow] : []),
+      h('div', { className: 'field-head' },
+        h('label', { textContent: '履歴' }),
+        h('span', { className: 'spacer' }),
+        logCount,
+        btn('検索', () => ops.find?.(log, `「${chapterName(ch)}」の履歴`)),
+        btn('コピー', () => (log.value ? copy(log.value, `「${chapterName(ch)}」の履歴`) : toast('履歴は空です')), 'copy')),
+      log);
     if (focusTitle) title.focus();
   }
 
