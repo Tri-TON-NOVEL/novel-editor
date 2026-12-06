@@ -1528,7 +1528,11 @@
     <fieldset id="link-settings">
       <legend>リンク</legend>
       <ul class="link-list" id="link-list"></ul>
-      <button type="button" class="tool add-link" id="add-link">＋ サイトを追加</button>
+      <div class="link-tools">
+        <button type="button" class="tool add-link" id="add-link">＋ サイトを追加</button>
+        <button type="button" class="tool" id="link-up" title="選んだ行を上へ（入力欄では Alt+↑）" aria-label="選んだ行を上へ" disabled>↑</button>
+        <button type="button" class="tool" id="link-down" title="選んだ行を下へ（入力欄では Alt+↓）" aria-label="選んだ行を下へ" disabled>↓</button>
+      </div>
     </fieldset>
     </div>
 

@@ -5883,9 +5883,11 @@ function buildLinksMenu() {
 }
 
 let editingLinks = [];
+let selectedLink = null; // 上下に動かす行（行を押す・入力欄に入ると選ぶ）
 function renderLinkEditor() {
   const list = $('link-list');
   list.replaceChildren();
+  if (!editingLinks.includes(selectedLink)) selectedLink = null;
   editingLinks.forEach((l, i) => {
     const name = Object.assign(document.createElement('input'), { type: 'text', value: l.name, placeholder: l.role ? REPORT_LINKS[l.role].name : 'サイト名', autocomplete: 'off' });
     // type="url" だと「https://」なしの入力で保存できなくなるため text にする（保存時に補う）
@@ -5894,18 +5896,9 @@ function renderLinkEditor() {
     url.setAttribute('aria-label', 'URL');
     name.addEventListener('input', () => { l.name = name.value; commitLinks(); });
     url.addEventListener('input', () => { l.url = url.value; commitLinks(); });
-    const move = (d) => {
-      const j = i + d;
-      if (j < 0 || j >= editingLinks.length) return;
-      [editingLinks[i], editingLinks[j]] = [editingLinks[j], editingLinks[i]];
-      commitLinks();
-      renderLinkEditor();
-    };
     const item = document.createElement('li');
     item.append(name, url,
       button('開く', () => { if (l.url.trim()) openLink(l.url); else toast('URL を入れてください'); }, 'tool'),
-      button('↑', () => move(-1), 'tool'),
-      button('↓', () => move(1), 'tool'),
       // 活動報告で使うリンクは消せない（URL を空にすれば使わない）
       l.role
         ? Object.assign(document.createElement('span'), { className: 'link-role', textContent: '活動報告用', title: '活動報告の画面のボタン・見出しから開くリンクです（削除はできません）' })
@@ -5916,8 +5909,43 @@ function renderLinkEditor() {
           renderLinkEditor();
         }, 'tool danger'));
     if (l.role) item.classList.add('report-role');
+    if (l === selectedLink) item.classList.add('selected');
+    item.setAttribute('aria-selected', String(l === selectedLink));
+    // 行のどこかを押す・入力欄に入ると、その行を選ぶ
+    const pick = () => { if (selectedLink !== l) { selectedLink = l; markSelectedLink(); } };
+    item.addEventListener('pointerdown', pick);
+    item.addEventListener('focusin', pick);
+    // 入力欄で Alt+↑／Alt+↓ でも動かせる
+    item.addEventListener('keydown', (e) => {
+      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      const field = [...item.querySelectorAll('input')].indexOf(e.target);
+      selectedLink = l;
+      if (moveSelectedLink(e.key === 'ArrowUp' ? -1 : 1) && field >= 0) $('link-list').children[editingLinks.indexOf(l)]?.querySelectorAll('input')[field]?.focus();
+    });
     list.append(item);
   });
+  markSelectedLink();
+}
+
+// 選んだ行の色と、↑↓ボタンを押せるか
+function markSelectedLink() {
+  const i = editingLinks.indexOf(selectedLink);
+  [...$('link-list').children].forEach((li, j) => { li.classList.toggle('selected', j === i); li.setAttribute('aria-selected', String(j === i)); });
+  $('link-up').disabled = i <= 0;
+  $('link-down').disabled = i < 0 || i >= editingLinks.length - 1;
+}
+
+// 選んだ行を上（-1）・下（1）へ。動かしたら true
+function moveSelectedLink(d) {
+  const i = editingLinks.indexOf(selectedLink);
+  const j = i + d;
+  if (i < 0 || j < 0 || j >= editingLinks.length) return false;
+  [editingLinks[i], editingLinks[j]] = [editingLinks[j], editingLinks[i]];
+  commitLinks();
+  renderLinkEditor();
+  $('link-list').children[j]?.scrollIntoView({ block: 'nearest' });
+  return true;
 }
 
 // ---------- 設定 ----------
@@ -7210,8 +7238,12 @@ function bindEvents() {
     openReportLink(a.dataset.reportLink);
   }));
   renderReportLinks();
+  $('link-up').addEventListener('click', () => moveSelectedLink(-1));
+  $('link-down').addEventListener('click', () => moveSelectedLink(1));
   $('add-link').addEventListener('click', () => {
-    editingLinks.push({ name: '', url: '' });
+    const added = { name: '', url: '' };
+    editingLinks.push(added);
+    selectedLink = added;
     renderLinkEditor();
     $('link-list').lastElementChild.querySelector('input').focus();
   });

@@ -109,7 +109,7 @@ export function mergeSharedPrefs(remotePrefs) {
 // 入れないもの：端末ごとの設定（DEVICE_PREFS）・クライアントID・表現集（別にまとめる）・
 //   クラウドのフォルダ・どの表示（簡易／詳細）を使うか・開いている話やタブ・絞り込み・並べ順など、使っているだけで変わる記録
 const SETTING_STAMPS_KEY = 'sync.prefStamps';
-const LIVE_SKIP = /^(gdrive\.|onedrive\.|cloud\.|ep:|memo:|collapsed:|seeded:|uiActive$|sideTab$|story\.(tab|list|expand)$|cs\.|importSite$|epSort$|payoff\.filter$|fsl\.|backupList\.order$|reportLinks$)|lastFolder/;
+const LIVE_SKIP = /^(gdrive\.|onedrive\.|cloud\.|ep:|memo:|collapsed:|seeded:|uiActive$|sideTab$|story\.(tab|list|expand)$|cs\.|importSite$|epSort$|payoff\.filter$|fsl\.|backupList\.order$|reportLinks$|tableGroup\.)|lastFolder/;
 export const isLiveSetting = (key) => !DEVICE_PREFS.test(key) && !CLIENT_ID_PREFS.includes(key) && !PHRASE_KEYS.includes(key) && !LIVE_SKIP.test(key);
 
 function settingStamps() {

@@ -180,10 +180,22 @@ export function categorizedTable(container, getData, opts) {
   fieldSelect.addEventListener('change', () => { field = fieldSelect.value; render(); });
   catSelect.addEventListener('change', () => { catFilter = catSelect.value; render(); });
   aliasCheck.addEventListener('change', () => { withAliases = aliasCheck.checked; render(); });
+  // 分け方（0.97）：分類ごと（今までどおり）か、所属・性別・年齢などの値ごと。長い文章の列と名前・読みでは分けない
+  const groupColumns = columns.filter((c) => c.kind === 'orgs' || (!c.kind && !c.wide && !['name', 'reading'].includes(c.key)));
+  const groupKey = `tableGroup.${opts.exportKey}`;
+  let groupBy = prefs.get(groupKey, '') || '';
+  if (!groupColumns.some((c) => c.key === groupBy)) groupBy = '';
+  const groupSelect = h('select', { className: 'table-group' });
+  groupSelect.setAttribute('aria-label', '表の分け方');
+  groupSelect.title = '表をどの列の値ごとに分けるか（見せ方だけで、データは変わりません）';
+  groupSelect.append(new Option('分類ごと', ''), ...groupColumns.map((c) => new Option(`${c.label}ごと`, c.key)));
+  groupSelect.value = groupBy;
+  groupSelect.addEventListener('change', () => { groupBy = groupSelect.value; prefs.set(groupKey, groupBy); render(); });
   const tools = h('div', { className: 'table-tools' },
     btn(`＋ ${itemLabel}を新規登録`, () => addNewItem(), 'tool table-new'),
     h('span', { className: 'table-search-box' }, searchForm, clearBtn),
     fieldSelect, catSelect,
+    ...(groupColumns.length ? [groupSelect] : []),
     ...(hasAlias ? [aliasLabel] : []),
     hitCount,
     h('span', { className: 'spacer' }),
@@ -191,6 +203,8 @@ export function categorizedTable(container, getData, opts) {
   const body = h('div', { className: 'tables' });
   container.classList.add('table-host');
   container.replaceChildren(tools, body);
+  // 列の見出しを、上の検索の帯のすぐ下に留める（帯は幅によって2段になるので、高さを測る）
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => container.style.setProperty('--table-tools-h', `${tools.offsetHeight}px`)).observe(tools);
 
   function clearFilter() {
     clearTimeout(timer);
@@ -279,10 +293,12 @@ export function categorizedTable(container, getData, opts) {
   }
 
   function copyCategory(cat) {
-    const rows = getData().items.filter((i) => i.categoryId === cat.id);
+    copyRows(cat.name, getData().items.filter((i) => i.categoryId === cat.id));
+  }
+  function copyRows(name, rows) {
     if (!rows.length) { toast('この分類は空です'); return; }
     const lines = [columns.map((c) => c.label).join('\t'), ...rows.map((r) => columns.map((c) => cellText(valueText(r, c))).join('\t'))];
-    copy(lines.join('\n'), `「${cat.name}」の表（${rows.length}件）`);
+    copy(lines.join('\n'), `「${name}」の表（${rows.length}件）`);
   }
 
   // 行へ移動する（検索で隠れていたら検索をやめる）
@@ -314,6 +330,8 @@ export function categorizedTable(container, getData, opts) {
 
   function orgsCell(item) {
     const wrap = h('div', { className: 'chips' });
+    // 所属ごとに分けているときは、表を分け直す（ほかの表に出ている同じ人物もそろう）
+    const refresh = () => (groupBy ? render() : fill());
     const fill = () => {
       const list = orgList(item);
       const chips = list.map(({ ref, org }) => {
@@ -323,10 +341,10 @@ export function categorizedTable(container, getData, opts) {
           if (v === null) return;
           ref.note = v.trim();
           onChange();
-          fill();
+          refresh();
         }, 'chip-text');
         edit.title = '押すと立場・役職を書けます';
-        const del = btn('×', () => { item.orgs = item.orgs.filter((r) => r !== ref); onChange(); fill(); }, 'chip-x');
+        const del = btn('×', () => { item.orgs = item.orgs.filter((r) => r !== ref); onChange(); refresh(); }, 'chip-x');
         del.setAttribute('aria-label', `「${nameOf(org)}」から外す`);
         return h('span', { className: 'chip' }, edit, del);
       });
@@ -351,7 +369,7 @@ export function categorizedTable(container, getData, opts) {
         if (!Array.isArray(item.orgs)) item.orgs = [];
         item.orgs.push({ id: org.id, note: '' });
         onChange();
-        fill();
+        refresh();
         if (v === '__new') toast(`「設定」に「${org.name}」を追加しました`);
       });
       wrap.replaceChildren(...chips, sel);
@@ -429,7 +447,20 @@ export function categorizedTable(container, getData, opts) {
       else {
         const ta = h('textarea', { rows: 1, value: item[c.key] ?? '', spellcheck: false });
         ta.setAttribute('aria-label', c.label);
-        ta.addEventListener('input', () => { item[c.key] = ta.value; autosize(ta); onChange(); });
+        ta.dataset.key = c.key;
+        ta.addEventListener('input', () => {
+          item[c.key] = ta.value;
+          autosize(ta);
+          // 所属ごとに分けたとき、同じ人物が2つ以上の表に出る。ほかの表の同じ欄もそろえる
+          if (groupBy) {
+            for (const other of body.querySelectorAll(`tr[data-id="${item.id}"] textarea[data-key="${c.key}"]`)) {
+              if (other !== ta) { other.value = ta.value; autosize(other); }
+            }
+          }
+          onChange();
+        });
+        // 分けている列の値を書き換えたら、入力欄を離れたときに分け直す（入力中は動かさない）
+        if (groupBy === c.key) ta.addEventListener('change', () => render());
         content = ta;
       }
       const td = h('td', { className: (c.wide ? 'wide' : '') + (c.kind ? ' link-cell' : '') + (hits?.has(c.key) ? ' hit' : '') }, content);
@@ -453,9 +484,12 @@ export function categorizedTable(container, getData, opts) {
     });
     const tdCat = h('td', { className: 'cat-cell' }, sel);
     tdCat.dataset.label = '分類';
+    // 「↑」「↓」は分類の中の順番を変える。分類以外で分けているときは出さない
     const ops = h('td', { className: 'ops' },
-      btn('↑', () => { if (swapWithin(data.items, item, -1)) { onChange(); render(); } }),
-      btn('↓', () => { if (swapWithin(data.items, item, 1)) { onChange(); render(); } }),
+      ...(groupBy ? [] : [
+        btn('↑', () => { if (swapWithin(data.items, item, -1)) { onChange(); render(); } }),
+        btn('↓', () => { if (swapWithin(data.items, item, 1)) { onChange(); render(); } }),
+      ]),
       btn('削除', () => removeItem(item), 'tool danger'));
     tr.append(tdCat, ops);
     return tr;
@@ -481,22 +515,79 @@ export function categorizedTable(container, getData, opts) {
       btn('分類を削除', () => removeCategory(cat), 'tool danger'),
       btn('コピー', () => copyCategory(cat), 'copy'));
 
+    return h('section', { className: 'cat' },
+      head,
+      ...tableParts(items, data, shown),
+      ...(searching() ? [] : [btn(`＋ ${itemLabel}を追加`, () => addItem(cat), 'tool add-row')]));
+  }
+
+  // 表の部分（上に留める列の見出し＋横にスクロールできる表）
+  function tableParts(items, data, shown) {
+    // 列の見出しは、表とは別の表にして上に留める（スクロールしても項目名が見えるように。0.97）。
+    // 本体の表は横にスクロールできる枠の中にあり、その中の見出しは上に留められないため。列の幅は colgroup で両方そろえる
+    const cols = () => h('colgroup', {},
+      ...columns.map((c) => { const col = h('col'); if (c.width) col.style.width = c.width; return col; }),
+      h('col', { className: 'cat-cell' }),
+      h('col', { className: 'ops' }));
+    const gridClass = 'grid' + (columns.length > 6 ? ' many' : '');
     const thead = h('thead', {}, h('tr', {},
-      ...columns.map((c) => {
-        const th = h('th', { textContent: c.label });
-        if (c.width) th.style.width = c.width;
-        return th;
-      }),
+      ...columns.map((c) => h('th', { textContent: c.label })),
       h('th', { textContent: '分類', className: 'cat-cell' }),
       h('th', { className: 'ops' })));
     const tbody = h('tbody');
     if (items.length) for (const i of items) tbody.append(renderRow(i, data, shown.get(i)));
     else tbody.append(h('tr', { className: 'empty-row' }, h('td', { colSpan: columns.length + 2, textContent: `まだ${itemLabel}がありません` })));
+    const headWrap = h('div', { className: 'grid-head', ariaHidden: 'true' }, h('table', { className: gridClass }, cols(), thead));
+    const wrap = h('div', { className: 'table-wrap' }, h('table', { className: gridClass }, cols(), tbody));
+    wrap.addEventListener('scroll', () => { headWrap.scrollLeft = wrap.scrollLeft; }, { passive: true });
+    return [headWrap, wrap];
+  }
 
-    return h('section', { className: 'cat' },
-      head,
-      h('div', { className: 'table-wrap' }, h('table', { className: 'grid' + (columns.length > 6 ? ' many' : '') }, thead, tbody)),
-      ...(searching() ? [] : [btn(`＋ ${itemLabel}を追加`, () => addItem(cat), 'tool add-row')]));
+  // ---- 分け方（0.97）：分類のほか、所属・性別・年齢などの値ごとの表にする（見せ方だけ。データは変えない） ----
+  // 所属は1人が複数持てるので、それぞれの所属の表に出る。値が空の行は最後の「（未入力）」「（所属なし）」にまとめる
+  function groupSections(data, shown) {
+    const col = groupColumns.find((c) => c.key === groupBy);
+    // 分類の順 → 分類の中の順に並べる
+    const catIndex = new Map(data.categories.map((c, k) => [c.id, k]));
+    const ordered = data.items.map((i, k) => [i, k])
+      .sort((a, b) => (catIndex.get(a[0].categoryId) ?? 1e9) - (catIndex.get(b[0].categoryId) ?? 1e9) || a[1] - b[1]).map(([i]) => i);
+    const groups = new Map();
+    const none = [];
+    if (col.kind === 'orgs') {
+      // 所属先は「世界観・用語」の順（分類の順 → 項目の順）
+      const world = orgTable();
+      for (const c of world.categories) for (const o of world.items) if (o.categoryId === c.id) groups.set(o.id, { label: nameOf(o), items: [] });
+      for (const i of ordered) {
+        const list = orgList(i);
+        if (!list.length) none.push(i);
+        for (const { org } of list) {
+          if (!groups.has(org.id)) groups.set(org.id, { label: nameOf(org), items: [] });
+          groups.get(org.id).items.push(i);
+        }
+      }
+    } else {
+      for (const i of ordered) {
+        const v = String(i[col.key] ?? '').trim().replace(/\s*\n\s*/g, ' / ');
+        if (!v) { none.push(i); continue; }
+        if (!groups.has(v)) groups.set(v, { label: v, items: [] });
+        groups.get(v).items.push(i);
+      }
+    }
+    let list = [...groups.values()].filter((g) => g.items.length);
+    if (col.kind !== 'orgs') list.sort((a, b) => a.label.localeCompare(b.label, 'ja', { numeric: true }));
+    if (none.length) list.push({ label: col.kind === 'orgs' ? '（所属なし）' : '（未入力）', items: none });
+    return list.map((g) => renderGroup(g, data, shown)).filter(Boolean);
+  }
+
+  function renderGroup(g, data, shown) {
+    const items = g.items.filter((i) => shown.has(i));
+    if (filtering() && !items.length) return null;
+    const head = h('div', { className: 'cat-head' },
+      h('span', { className: 'group-name', textContent: g.label }),
+      h('span', { className: 'count', textContent: filtering() ? `${items.length} / ${g.items.length}件` : `${g.items.length}件` }),
+      h('span', { className: 'spacer' }),
+      btn('コピー', () => copyRows(g.label, g.items), 'copy'));
+    return h('section', { className: 'cat group' }, head, ...tableParts(items, data, shown));
   }
 
   function render() {
@@ -506,13 +597,16 @@ export function categorizedTable(container, getData, opts) {
     catSelect.value = catFilter;
     if (searchInput.value !== query && document.activeElement !== searchInput) searchInput.value = query;
     const shown = visibleRows(data);
-    const sections = data.categories.map((c) => renderCategory(c, data, shown)).filter(Boolean);
+    const sections = groupBy ? groupSections(data, shown) : data.categories.map((c) => renderCategory(c, data, shown)).filter(Boolean);
+    body.classList.toggle('grouped', !!groupBy);
     clearBtn.hidden = !query;
     hitCount.textContent = searching() ? `${shown.size}件` : '';
     if (filtering() && !sections.length) {
       body.replaceChildren(h('p', { className: 'hint', textContent: searching() ? '見つかりませんでした。' : 'この分類はありません。' }));
+    } else if (groupBy && !sections.length) {
+      body.replaceChildren(h('p', { className: 'hint', textContent: `まだ${itemLabel}がありません。「＋ ${itemLabel}を新規登録」で追加できます。` }));
     } else {
-      body.replaceChildren(...sections, ...(filtering() ? [] : [btn('＋ 分類を追加', addCategory, 'add-cat')]));
+      body.replaceChildren(...sections, ...(filtering() || groupBy ? [] : [btn('＋ 分類を追加', addCategory, 'add-cat')]));
     }
     requestAnimationFrame(() => body.querySelectorAll('.grid textarea').forEach(autosize));
   }

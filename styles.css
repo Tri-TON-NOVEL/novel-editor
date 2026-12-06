@@ -583,10 +583,17 @@ body.short-story .nav-add, body.short-story #ep-grouping { display: none; }
 .chapter-send-label { font-size: 13px; color: var(--muted, #666); }
 .cat-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .cat-head .spacer { flex: 1; }
+.cat-head .group-name { font-weight: 700; padding: 6px 4px; min-width: 6em; } /* 分類以外で分けたときの見出し（0.97） */
 .add-cat { align-self: flex-start; border-style: dashed; }
 .add-row { align-self: flex-start; }
 
 .table-wrap { overflow-x: auto; }
+/* 列の見出し（0.97）：分類の中をスクロールしても、検索の帯のすぐ下に残る。横は本体の表に合わせて動かす */
+.grid-head { position: sticky; top: var(--table-tools-h, 0px); z-index: 2; overflow: hidden; background: var(--surface); }
+.grid-head + .table-wrap { margin-top: -8px; } /* .cat の行間をあけず、見出しと表をつなげる */
+.grid col { font-size: 12px; }
+.grid col.cat-cell { width: 9em; }
+.grid col.ops { width: 9.5em; }
 .grid { width: 100%; border-collapse: collapse; min-width: 760px; table-layout: fixed; }
 .grid th.ops { width: 9.5em; }
 .grid th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 700; padding: 4px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -726,7 +733,7 @@ body.report-mode .ep-version { display: none !important; }
 
   /* 表は1行ずつカード形式にする */
   .grid { min-width: 0; }
-  .grid thead { display: none; }
+  .grid thead, .grid-head { display: none; }
   .grid tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
   .grid td { display: block; border: 0; padding: 0; }
   .grid td::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); padding: 2px 8px 0; }
@@ -806,12 +813,14 @@ dialog::backdrop { background: rgba(0, 0, 0, .4); }
 .dialog { display: flex; flex-direction: column; gap: 12px; padding: 18px; max-height: calc(100dvh - 50px); overflow-y: auto; }
 #settings-dialog { width: min(680px, calc(100vw - 32px)); }
 .link-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.link-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto auto auto auto; gap: 4px; align-items: center; }
+.link-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto auto; gap: 4px; align-items: center; padding: 3px; border-radius: 6px; border: 1px solid transparent; }
+.link-list li.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.link-tools { display: flex; gap: 6px; align-items: center; }
 .link-list input { padding: 6px 8px; }
 .link-list .tool { padding: 4px 8px; }
 .add-link { align-self: flex-start; }
 @media (max-width: 560px) {
-  .link-list li { grid-template-columns: repeat(4, auto); }
+  .link-list li { grid-template-columns: repeat(2, auto); justify-content: start; }
   .link-list input { grid-column: 1 / -1; }
 }
 .dialog h2 { margin: 0; font-size: 18px; }
