@@ -25,7 +25,7 @@ export const WORLD_COLUMNS = [
   { key: 'reading', label: '読み', width: '8em' },
   { key: 'detail', label: '説明', wide: true },
   { key: 'notes', label: 'メモ', wide: true },
-  { key: 'members', label: '所属する人物', width: '10em', kind: 'members' },
+  // 「所属する人物」の列は 0.97 でやめた（登場人物の「所属」と「所属ごと」の分け方で見る）。kind 'members' の作りは残してある
 ];
 
 // 「テキストに書き出す」で最初から選んでおく列
