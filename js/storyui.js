@@ -500,7 +500,7 @@ export function initStory(opts) {
     card.style.setProperty('--ac', colorOf(s, p.areaId));
     const box = h('input', { type: 'checkbox', checked: selected.has(p.id) });
     box.setAttribute('aria-label', '章にまとめる項目として選ぶ');
-    // 選ぶだけでは描き直さない（画面がその場に留まる）。数と「章に加える」だけ更新する
+    // 選ぶだけでは描き直さない（画面がその場に留まる）。数と「章に入れる」だけ更新する
     box.addEventListener('change', () => { if (box.checked) selected.add(p.id); else selected.delete(p.id); updateSelection(); });
     const area = s.areas.find((a) => a.id === p.areaId);
     const text = h('button', { type: 'button', className: 'st-card-text', textContent: snippet(p.text), title: '押すと、この項目を書く画面を開きます' });
@@ -645,7 +645,7 @@ export function initStory(opts) {
     return head;
   }
 
-  // 選んだ数・「章に加える」だけを描き直す（画面全体は描き直さない）
+  // 選んだ数・「章に入れる」だけを描き直す（画面全体は描き直さない）
   let updateSelection = () => {};
 
   async function columnsDialog(s) {
@@ -671,16 +671,48 @@ export function initStory(opts) {
     const hiddenCount = s.areas.length - shown.length;
     const listMode = prefs.get('story.list', false);
     const groups = s.chapters;
+    // 章に入れる：ストーリー構成の章／作品の章（全体プロット。まだつないでいない章）／新しい章（0.97）
     const addTo = h('select', { className: 'st-add-to' });
-    addTo.setAttribute('aria-label', '選んだ項目を加える章');
-    addTo.append(new Option('章に加える…', ''));
-    groups.forEach((c) => addTo.append(new Option(c.title || '（無題の章）', c.id)));
-    addTo.addEventListener('change', () => {
-      const c = groups.find((x) => x.id === addTo.value);
-      if (!c) return;
+    addTo.setAttribute('aria-label', '選んだ項目を入れる章');
+    addTo.append(new Option('章に入れる…', ''));
+    if (groups.length) {
+      const og = h('optgroup', { label: 'ストーリー構成の章' });
+      groups.forEach((c) => og.append(new Option(c.title || '（無題の章）', `g:${c.id}`)));
+      addTo.append(og);
+    }
+    const linked = new Set(groups.map((c) => c.chapterId).filter(Boolean));
+    const outlineFree = (getProject().chapters || []).filter((ch) => !linked.has(ch.id));
+    if (outlineFree.length) {
+      const og = h('optgroup', { label: '作品の章（全体プロット）' });
+      outlineFree.forEach((ch) => og.append(new Option(opts.chapterName(ch), `o:${ch.id}`)));
+      addTo.append(og);
+    }
+    addTo.append(new Option('＋ 新しい章…', 'new'));
+    addTo.addEventListener('change', async () => {
+      const v = addTo.value;
+      addTo.value = '';
+      if (!v || !selected.size) return;
+      let c = null;
+      let made = false;
+      if (v === 'new') {
+        const title = await askText('章の名前', `第${s.chapters.length + 1}章`);
+        if (title === null) return;
+        c = addChapterGroup(s, title.trim(), []);
+        made = true;
+      } else if (v.startsWith('o:')) {
+        const ch = getProject().chapters.find((x) => x.id === v.slice(2));
+        if (!ch) return;
+        c = addChapterGroup(s, ch.title || opts.chapterName(ch), []);
+        c.chapterId = ch.id; // 「全体プロットへ写す」で、この章へ写す
+        made = true;
+      } else {
+        c = groups.find((x) => `g:${x.id}` === v);
+        if (!c) return;
+      }
       const add = inTimelineOrder(s, [...selected]).filter((id) => !c.pieceIds.includes(id));
       c.pieceIds.push(...add);
-      toast(`「${c.title || '（無題の章）'}」に${add.length}つ加えました`);
+      const name = c.title || '（無題の章）';
+      toast(made ? `章「${name}」を作り、${add.length}つ入れました（「章」で順番を整えて、全体プロットへ写せます）` : `「${name}」に${add.length}つ加えました`);
       selected.clear();
       edit();
       render();
@@ -706,7 +738,7 @@ export function initStory(opts) {
     updateSelection = () => {
       count.textContent = selected.size ? `${selected.size}つ選択中` : 'チェックした項目を章・状態にまとめて設定';
       setTo.disabled = !selected.size;
-      addTo.disabled = !selected.size || !groups.length;
+      addTo.disabled = !selected.size;
       clear.hidden = !selected.size;
     };
     updateSelection();
@@ -715,16 +747,6 @@ export function initStory(opts) {
       btn(hiddenCount ? `列の表示…（${hiddenCount}つ隠し中）` : '列の表示…', () => columnsDialog(s).catch(() => {}), 'tool', '年表に出す列（場面・人物・地域等）を選びます'),
       count,
       h('span', { className: 'spacer' }),
-      btn('選んだ項目で章を作る', async () => {
-        if (!selected.size) { toast('章にまとめる項目を、チェックで選んでください'); return; }
-        const title = await askText('章の名前', `第${s.chapters.length + 1}章`);
-        if (title === null) return;
-        addChapterGroup(s, title.trim(), [...selected]);
-        selected.clear();
-        edit();
-        toast(`章「${title.trim() || '（無題の章）'}」を作りました（「章」で順番を整えて、全体プロットへ写せます）`);
-        render();
-      }),
       addTo,
       setTo,
       clear));
@@ -892,7 +914,7 @@ export function initStory(opts) {
       h('span', { className: 'spacer' }),
       s.chapters.length ? btn('全部を全体プロットへ写す', () => copyChapters(s, s.chapters).catch(() => {})) : null));
     if (!s.chapters.length) {
-      body.append(h('p', { className: 'hint', textContent: `「年表」で項目をチェックで選び、「選んだ項目で章を作る」で章にまとめます。章は時間の順でなくてもよく、1つの列だけでも、いくつかの列（${COLUMN_WORD}）を混ぜてもかまいません。` }));
+      body.append(h('p', { className: 'hint', textContent: `「年表」で項目をチェックで選び、「章に入れる…」で章にまとめます（作品の章を選ぶか、新しい章を作れます）。章は時間の順でなくてもよく、1つの列だけでも、いくつかの列（${COLUMN_WORD}）を混ぜてもかまいません。` }));
       return;
     }
     const byId = new Map(s.pieces.map((p) => [p.id, p]));
@@ -932,7 +954,7 @@ export function initStory(opts) {
         li.style.setProperty('--ac', colorOf(s, p.areaId));
         items.append(li);
       });
-      if (!c.pieceIds.length) items.append(h('li', { className: 'hint', textContent: '項目がありません。「年表」で選んで「章に加える…」から加えます。' }));
+      if (!c.pieceIds.length) items.append(h('li', { className: 'hint', textContent: '項目がありません。「年表」で選んで「章に入れる…」から加えます。' }));
       body.append(h('section', { className: 'st-ch' },
         h('div', { className: 'st-ch-bar' },
           title,
