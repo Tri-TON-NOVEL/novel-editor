@@ -1620,3 +1620,35 @@ body.hide-replace-project-memo [data-replace-ui="project-memo"] { display: none;
 
 /* 伏線タブの検索で見つけた文字（0.97） */
 ::highlight(find-hit) { background: #ffd54a; color: #000; }
+
+/* ---------- 表現集（0.97） ---------- */
+.mode-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex: none; }
+.mode-switch button { border: 0; border-radius: 0; padding: 6px 12px; background: transparent; white-space: nowrap; }
+.mode-switch button + button { border-left: 1px solid var(--border); }
+.mode-switch button[aria-selected="true"] { background: var(--accent); color: var(--accent-text); font-weight: 700; }
+body.phrase-mode .workspace, body.phrase-mode .toolbar-left, body.phrase-mode .screen-nav, body.phrase-mode .drawer-toggle { display: none !important; }
+.phrasebook { flex: 1; min-height: 0; overflow-y: auto; box-sizing: border-box; width: 100%; max-width: 980px; margin: 0 auto;
+  padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
+.phrasebook[hidden] { display: none; }
+.phrase-add { display: flex; gap: 6px; align-items: flex-start; flex-wrap: wrap; }
+.phrase-input { flex: 1 1 20em; min-width: 0; min-height: 2.6em; resize: none; font-family: var(--font-body); font-size: 16px; line-height: 1.7; }
+.phrase-add select { flex: none; max-width: 12em; }
+.phrase-cats { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.phrase-chip { border-radius: 999px; padding: 4px 12px; }
+.phrase-chip.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 700; }
+.phrase-search-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.phrase-search { flex: 1 1 16em; min-width: 0; }
+.phrase-count { color: var(--muted); font-size: 13px; }
+.phrase-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.phrase-card { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; background: var(--surface); }
+.phrase-text { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; font-family: var(--font-body); font-size: 16px; line-height: 1.7; }
+.phrase-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.phrase-foot select { flex: none; max-width: 11em; }
+.phrase-note { flex: 1 1 14em; min-width: 0; font-size: 13px; }
+.phrase-date { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.phrase-empty { color: var(--muted); padding: 12px 4px; }
+
+/* 0.97：設定の「記号」（1行に1つ） */
+#symbol-edit { width: 100%; box-sizing: border-box; font-size: 1.05em; line-height: 1.6; resize: vertical; }
+#symbol-settings .tool { margin-top: 4px; }
+.symbol-list .hint { padding: 6px 8px; white-space: nowrap; }

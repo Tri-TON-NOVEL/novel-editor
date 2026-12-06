@@ -2,6 +2,9 @@
 import { db, meta, prefs, versions } from './db.js';
 import { isEmptyStory } from './story.js';
 import {
+  PHRASES_KEY, PHRASE_CATEGORIES_KEY, PHRASE_DELETED_KEY, phraseBook, mergePhraseBook, phraseBookSignature,
+} from './phrases.js';
+import {
   normalize, newProject, makeId, draftOf, SCHEMA_VERSION, SITE_KEYS, PROJECT_INFO_KEYS, LEGACY_SITES,
   missingSites, keepLocalDrafts, keepLocalProjectInfo, keepChapterLevels,
 } from './format.js';
@@ -42,6 +45,26 @@ const portableDevicePrefs = (entries) => Object.fromEntries(Object.entries(entri
 
 // まとめるときに、id ごとに合わせる一覧（同じ id は読み込んだ側）
 const LISTS_BY_ID = ['templates', 'importPresets', 'importFormats'];
+const PHRASE_KEYS = [PHRASES_KEY, PHRASE_CATEGORIES_KEY, PHRASE_DELETED_KEY];
+
+/**
+ * 表現集（0.97）をこの端末の表現集にまとめる（id ごとに、あとで書き換えた方。消した記録も合わせる）。
+ * remote：{ items, categories, deleted }。戻り値：この端末の表現集が変わったか
+ */
+export function mergePhraseBookIntoPrefs(remote) {
+  if (!remote || typeof remote !== 'object') return false;
+  const mine = phraseBook((k, d) => prefs.get(k, d));
+  const merged = mergePhraseBook(mine, remote);
+  if (phraseBookSignature(merged) === phraseBookSignature(mine)) return false;
+  prefs.set(PHRASES_KEY, merged.items);
+  prefs.set(PHRASE_CATEGORIES_KEY, merged.categories);
+  prefs.set(PHRASE_DELETED_KEY, merged.deleted);
+  return true;
+}
+
+// 設定の一覧から表現集を取り出す（なければ null）
+const phraseBookOf = (entries) => (PHRASE_KEYS.some((k) => entries[k] != null)
+  ? { items: entries[PHRASES_KEY] || [], categories: entries[PHRASE_CATEGORIES_KEY] || [], deleted: entries[PHRASE_DELETED_KEY] || {} } : null);
 
 function mergeList(remote, mine, keyOf) {
   const keys = new Set(remote.map(keyOf));
@@ -56,8 +79,11 @@ function mergeList(remote, mine, keyOf) {
  *   そのほか（書き出しの列の選び方など） … この端末にまだない設定だけ入れる
  */
 export function mergeSharedPrefs(remotePrefs) {
-  for (const [key, value] of Object.entries(withoutClientIds(sharedPrefs(remotePrefs)))) {
-    if (value === null || value === undefined) continue;
+  const shared = withoutClientIds(sharedPrefs(remotePrefs));
+  // 表現集（0.97）：id ごとにまとめ、同じ表現はあとで書き換えた方を使う（消した記録も合わせる）
+  mergePhraseBookIntoPrefs(phraseBookOf(shared));
+  for (const [key, value] of Object.entries(shared)) {
+    if (value === null || value === undefined || PHRASE_KEYS.includes(key)) continue;
     const mine = prefs.get(key, null);
     if (LISTS_BY_ID.includes(key) && Array.isArray(value)) {
       prefs.set(key, mergeList(value, Array.isArray(mine) ? mine : [], (x) => x?.id));
@@ -171,6 +197,9 @@ export function parseBackup(text) {
 const ENV_LABELS = [
   ['templates', 'ひな型', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
   ['links', 'リンク', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
+  [PHRASES_KEY, '表現集', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
+  [PHRASE_CATEGORIES_KEY, '表現集のカテゴリー', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
+  ['symbols', '記号', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
   ['accounts', '投稿サイトのアカウント', () => ''],
   ['importPresets', 'TXT インポートの条件', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
   ['importFormats', 'TXT インポートの書式', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
@@ -249,7 +278,9 @@ export async function restoreBackup(backup, mode) {
   }
   // 前の版のファイルに入っているクライアントIDは使わない（この端末のクライアントIDをそのまま使う。applyEnvironment と同じ）
   const saved = withoutClientIds(sharedPrefs(backup.prefs));
+  if (mode === 'merge') mergePhraseBookIntoPrefs(phraseBookOf(saved));
   for (const [key, value] of Object.entries(saved)) {
+    if (mode === 'merge' && PHRASE_KEYS.includes(key)) continue;
     if (mode === 'merge' && LISTS_BY_ID.includes(key) && Array.isArray(value)) {
       // ひな型・TXTインポートの条件は、端末にあるものとまとめる（同じものはバックアップ側を使う）
       const mine = prefs.get(key, []) || [];

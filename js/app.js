@@ -18,7 +18,7 @@ import {
 } from './backup.js';
 import {
   makeArchive, openArchive, restoreArchive, archiveSourceFromBlob, savePreRestoreArchive, isArchiveSource,
-  readArchiveBlock, bufferedSource,
+  readArchiveBlock, bufferedSource, mergeArchivePhrases,
   archiveEnvironmentSummary, ARCHIVE_EXT, ARCHIVE_MIME,
 } from './archive.js';
 import * as sync from './sync.js';
@@ -27,6 +27,8 @@ import { initForeshadow } from './foreshadowui.js';
 import { initStory } from './storyui.js';
 import { isEmptyStory } from './story.js';
 import { initCrossSearch } from './crosssearchui.js';
+import { initPhrases } from './phrasesui.js';
+import { phraseBook, phraseBookEmpty } from './phrases.js';
 import { stampEpisodeNo } from './foreshadow.js';
 import { decodeText } from './importer.js';
 import { ask, askText, choose, inform } from './dialogs.js';
@@ -2551,6 +2553,7 @@ async function restoreInspected(asNew = false, btn = null) {
     const restored = inspectedBackup.archive
       ? await restoreArchive(inspectedBackup.archive, { selected, asNew, environmentMode: 'replace' })
       : await restorePack(inspectedBackup.pack, { selected, asNew, environmentMode: 'replace' });
+    if (restored?.phrasesChanged) refreshPhrasesView(); // 表現集（0.97）が入っていたバックアップ
     // 「読み込む」（新しい作品としてではない）とき：何も書いていない無題の作品（初めて開いたときにできるもの）は、
     // 復元した作品に置き換えて消す（何か書いてある作品は消さない）
     if (!asNew) await removeEmptyProjects(restored);
@@ -3637,7 +3640,8 @@ async function buildEpisodeBackup(reason = 'auto-episode', targets = null, { onl
     return { projectId: p.id, episodeIds: ids, materials };
   }).filter((t) => t && (t.episodeIds.length || t.materials));
   if (!planTargets.length) return onlyChanged ? null : buildEpisodeBackup(reason, currentSyncTarget());
-  const made = await makeArchive({ scope: 'targets', targets: planTargets, reason, appVersion: APP_VERSION, device: { prefix: sync.prefix(), id: sync.deviceId() } });
+  // 表現集（0.97）もまるごと入れる
+  const made = await makeArchive({ scope: 'targets', targets: planTargets, phrases: phrasesForBackup(), reason, appVersion: APP_VERSION, device: { prefix: sync.prefix(), id: sync.deviceId() } });
   // 保存できたときだけ「送った」と記録する（失敗したら次の保存でもう一度入れる）
   made.afterSave = () => {
     prefs.set('sync.materialsSent', { ...(prefs.get('sync.materialsSent', {}) || {}), ...nowSigs });
@@ -3717,9 +3721,10 @@ async function buildLiveBackup() {
     const p = projects.find((x) => x.workId === t.workId);
     return p ? { projectId: p.id, episodeIds: t.episodeIds, materials: merged.materials.has(t.workId) } : null;
   }).filter((t) => t && (t.episodeIds.length || t.materials));
-  if (!targets.length) return null;
+  const phrases = phrasesForBackup(); // 表現集（0.97）は毎回まるごと入れる（小さいので）
+  if (!targets.length && !phrases) return null;
   const made = await makeArchive({
-    scope: 'targets', targets, reason: 'live', appVersion: APP_VERSION,
+    scope: 'targets', targets, phrases, reason: 'live', appVersion: APP_VERSION,
     device: { prefix: sync.prefix(), id: sync.deviceId() },
     live: { coveredFrom: new Date(cumulativeCoveredFrom(cum)).toISOString(), seen: prefObj('sync.liveSeen') },
   });
@@ -3779,6 +3784,17 @@ async function importLive({ f, stamp, archive, dev, at }) {
     // 前に取り込んだときから取りこぼしがない：その端末の同じころの日時付きバックアップは、知らせなくてよい
     if (prevAt && coveredFrom <= prevAt) sync.markLiveCovered(index.device?.prefix, at);
   };
+  // 表現集（0.97）：聞かずにまとめる（id ごとに、あとで書き換えた方。消したものは戻さない）
+  let phrasesChanged = false;
+  try {
+    phrasesChanged = await mergeArchivePhrases(archive);
+  } catch (e) {
+    console.warn('最新の記録の表現集を読めませんでした', e);
+  }
+  if (phrasesChanged) {
+    refreshPhrasesView();
+    sync.markDirty(); // まとめた表現集を、この端末の記録にも入れる（ほかの端末にも届くように）
+  }
   await flush();
   const projects = await allProjects();
   const mine = observeMine(projects);
@@ -3876,7 +3892,7 @@ async function importLive({ f, stamp, archive, dev, at }) {
     toast(`${who} で書いた内容を取り込みました：${labels.slice(0, 3).join('、')}${labels.length > 3 ? ` ほか${labels.length - 3}件` : ''}`);
   }
   finish();
-  return take.length > 0;
+  return take.length > 0 || phrasesChanged;
 }
 
 async function openSyncTargets() {
@@ -4814,6 +4830,35 @@ const outline = chapterList($('chapters'), () => project.chapters, {
     return episodeName(ep, project.site);
   },
 });
+// 表現集（0.97）：すべての作品で使う。上のバーの「執筆｜表現集」で、小説の画面と入れ替える
+const phrasesUI = initPhrases($('phrasebook'), {
+  prefs, toast, ask, askText,
+  copy: (t, label) => copyText(t, label).catch(fail),
+  onChange: () => sync.markDirty(), // 最新の記録・自動バックアップに入れる
+});
+
+// ほかの端末・バックアップから表現集を取り込んだら、表示中の表現集を描き直す（書いている途中なら描き直さない）
+function refreshPhrasesView() {
+  if (!document.body.classList.contains('phrase-mode')) return;
+  if ($('phrasebook').contains(document.activeElement) && document.activeElement !== document.body) return;
+  phrasesUI.render();
+}
+
+// 自動バックアップ・最新の記録に入れる表現集（空なら null）
+function phrasesForBackup() {
+  const book = phraseBook((k, d) => prefs.get(k, d));
+  return phraseBookEmpty(book) ? null : book;
+}
+
+function setPhraseMode(on) {
+  document.body.classList.toggle('phrase-mode', on);
+  $('phrasebook').hidden = !on;
+  $('mode-write').setAttribute('aria-selected', String(!on));
+  $('mode-phrases').setAttribute('aria-selected', String(on));
+  closeMenus();
+  if (on) phrasesUI.render(true); // すかさず書けるよう、入力欄にカーソルを置く
+}
+
 // 設定・登場人物の「テキストに書き出す」→「ファイルに保存」
 const tableOpts = {
   ...sectionOpts,
@@ -5016,11 +5061,29 @@ function insertDots() {
   replaceSelection(t, dots(editSite, t.value.slice(s, e)), s, e);
 }
 
+// 「記号」に出す記号（0.97：設定の「ひな型」タブで登録できる。未設定なら最初からある記号）
+const SYMBOLS_KEY = 'symbols';
+function userSymbols() {
+  const v = prefs.get(SYMBOLS_KEY, null);
+  return Array.isArray(v) ? v.map(String).filter((s) => s.trim()) : [...SYMBOLS];
+}
+// 設定の欄（1行に1つ）→ 記号の一覧。空の行と、同じ記号の2つ目は外す
+const parseSymbols = (text) => [...new Set(String(text).split('\n').map((s) => s.replace(/\r$/, '')).filter((s) => s.trim()))];
+
+function renderSymbolList() {
+  const list = userSymbols();
+  $('symbol-list').replaceChildren(...(list.length ? list.map((s) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: s });
+    b.dataset.symbol = s;
+    return b;
+  }) : [Object.assign(document.createElement('span'), { className: 'hint', textContent: '「設定」→「ひな型」で登録できます' })]));
+}
+
 function insertSymbol(sym) {
   const t = target();
   const { selectionStart: s, selectionEnd: e } = t;
   // 「」などの対の記号は、選択した文字を囲む
-  const pair = sym.length === 2 && /^[「『（【]/.test(sym);
+  const pair = sym.length === 2 && /^[「『（【〈《≪〔［｛“‘]/.test(sym); // 登録した括弧（0.97）も囲む
   const sel = t.value.slice(s, e);
   replaceSelection(t, pair ? sym[0] + sel + sym[1] : sym, s, e);
   if (pair && !sel) t.setSelectionRange(s + 1, s + 1);
@@ -6033,7 +6096,13 @@ const UI_TARGETS = {
   'editor.file': () => $('work-menu'), // 「作品」メニュー（0.96 までの「ファイル」）
   'editor.novel': () => $('novel-menu'), // 「小説」メニュー（0.97）
   'editor.links': () => $('links-menu'),
+  'editor.mode-switch': () => $('mode-switch'), // 「執筆｜表現集」（0.97）
   'editor.screen-nav': () => $('screen-nav'), // 画面の「←」「→」（0.97）
+  // 上のバーのボタンは「設定」以外すべて隠せる（0.97）
+  'editor.drawer': () => document.querySelector('.toolbar .drawer-toggle'), // 狭い画面の「☰ 目次」
+  'editor.undo': () => document.querySelector('.toolbar [data-action="undo"]'),
+  'editor.redo': () => document.querySelector('.toolbar [data-action="redo"]'),
+  'editor.sync-attention': () => $('sync-attention'), // 「⚠ ○○にログイン（自動バックアップ）」など
   'novel.synopsis': () => document.querySelector('.nav-item[data-view="synopsis"]'),
   'novel.outline': () => document.querySelector('.nav-item[data-view="outline"]'),
   'novel.story': () => document.querySelector('.nav-item[data-view="story"]'),
@@ -6355,6 +6424,7 @@ function openSettings(tab = prefs.get('settingsTab', 'display')) {
   }
   editingLinks = structuredClone(links());
   renderLinkEditor();
+  $('symbol-edit').value = userSymbols().join('\n');
   selectSettingsTab(tab);
   $('settings-dialog').showModal();
 }
@@ -6610,6 +6680,8 @@ const actions = {
   'backup-pack-create': () => openBackupPackCreate().catch(fail),
   'backup-pack-open': () => openBackupPackFile().catch(fail),
   'sync-save': () => saveNow(),
+  'mode-write': () => setPhraseMode(false),
+  'mode-phrases': () => setPhraseMode(true),
   'nav-back': () => navGo(-1),
   'nav-forward': () => navGo(1),
   'copy-episode-notes': openEpisodeNotesCopy,
@@ -6823,11 +6895,18 @@ function bindEvents() {
   // 戻す／やり直すボタンを押しても入力欄からフォーカスが外れないようにする
   document.querySelectorAll('.history').forEach((b) => b.addEventListener('pointerdown', (e) => e.preventDefault()));
 
-  $('symbol-list').append(...SYMBOLS.map((s) => {
-    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: s });
-    b.dataset.symbol = s;
-    return b;
-  }));
+  renderSymbolList();
+  // 設定の「記号」（ひな型タブ）：書き換えたらすぐ保存して、記号のメニューを作り直す
+  $('symbol-edit').addEventListener('input', () => {
+    prefs.set(SYMBOLS_KEY, parseSymbols($('symbol-edit').value));
+    renderSymbolList();
+  });
+  $('symbol-reset').addEventListener('click', async () => {
+    if (!(await ask('記号を最初の状態に戻しますか？\n（登録した記号は消えます）', { ok: '戻す' }))) return;
+    prefs.set(SYMBOLS_KEY, null);
+    $('symbol-edit').value = userSymbols().join('\n');
+    renderSymbolList();
+  });
 
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button, .drawer-backdrop');

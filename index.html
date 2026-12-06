@@ -19,6 +19,11 @@
 <header class="toolbar">
   <button type="button" class="drawer-toggle" data-action="toggle-drawer" aria-label="目次" title="目次" data-icon="menu">☰ 目次</button>
   <div class="brand" title="文（あや）と文（あや）で綾（あや）を綴る。"><img class="brand-icon" src="icons/header-icon.png?v=90" alt="" aria-hidden="true">あや綴り</div>
+  <!-- 0.97：執筆（小説）と表現集（すべての作品で使う）の切り替え -->
+  <div class="mode-switch" id="mode-switch" role="tablist" aria-label="画面の切り替え">
+    <button type="button" role="tab" data-action="mode-write" id="mode-write" aria-selected="true" title="小説を書く画面">執筆</button>
+    <button type="button" role="tab" data-action="mode-phrases" id="mode-phrases" aria-selected="false" title="思いついた表現をメモする（すべての作品で共通）">表現集</button>
+  </div>
   <div class="screen-nav" id="screen-nav">
     <button type="button" class="history" data-action="nav-back" id="nav-back" title="前の画面へ戻る" aria-label="前の画面へ戻る" disabled>←</button>
     <button type="button" class="history" data-action="nav-forward" id="nav-forward" title="次の画面へ進む" aria-label="次の画面へ進む" disabled>→</button>
@@ -53,11 +58,11 @@
     </details>
     <button type="button" class="history" data-action="undo" title="元に戻す（Ctrl+Z／⌘Z）" aria-label="元に戻す">↶<span class="label"> 戻す</span></button>
     <button type="button" class="history" data-action="redo" title="やり直す（Ctrl+Y／⌘⇧Z）" aria-label="やり直す">↷<span class="label"> やり直す</span></button>
+    <button type="button" class="sync-save" id="sync-save-btn" data-action="sync-save" data-icon="save" title="この端末の最新の記録をサーバに上書き保存（Ctrl+S／⌘S）">編集エピソード保存</button>
   </nav>
   <div class="status" id="status" aria-live="polite"></div>
   <button type="button" class="warn" id="sync-attention" data-action="sync-attention" hidden></button>
   <nav class="actions toolbar-right">
-    <button type="button" class="sync-save" id="sync-save-btn" data-action="sync-save" data-icon="save" title="この端末の最新の記録をサーバに上書き保存（Ctrl+S／⌘S）">編集エピソード保存</button>
     <details class="menu" id="links-menu">
       <summary>リンク</summary>
       <div class="menu-list" id="links-menu-list"></div>
@@ -65,6 +70,9 @@
     <button type="button" data-action="settings" aria-label="設定" title="設定" data-icon="settings">設定</button>
   </nav>
 </header>
+
+<!-- 表現集（0.97）：「表現集」に切り替えたときだけ、小説の画面（目次・エディター）の代わりに出す -->
+<section class="phrasebook" id="phrasebook" hidden></section>
 
 <div class="workspace">
   <aside class="sidebar" id="sidebar">
@@ -1277,11 +1285,17 @@
     </fieldset>
     <fieldset class="checks">
       <legend>上部バー</legend>
+      <label><input type="checkbox" data-ui="editor.drawer"> ☰ 目次（狭い画面）</label>
+      <label><input type="checkbox" data-ui="editor.mode-switch"> 執筆｜表現集</label>
+      <label><input type="checkbox" data-ui="editor.screen-nav"> 戻る・進む</label>
       <label><input type="checkbox" data-ui="editor.file"> 作品</label>
       <label><input type="checkbox" data-ui="editor.novel"> 小説</label>
-      <label><input type="checkbox" data-ui="editor.screen-nav"> 戻る・進む</label>
-      <label><input type="checkbox" data-ui="editor.links"> リンク</label>
+      <label><input type="checkbox" data-ui="editor.undo"> 戻す</label>
+      <label><input type="checkbox" data-ui="editor.redo"> やり直す</label>
       <label><input type="checkbox" data-ui="other.sync-save"> 編集エピソード保存</label>
+      <label><input type="checkbox" data-ui="other.status"> 保存状態ラベル</label>
+      <label><input type="checkbox" data-ui="editor.sync-attention"> ⚠ 自動バックアップの案内</label>
+      <label><input type="checkbox" data-ui="editor.links"> リンク</label>
       <label><input type="checkbox" data-ui="novel.workcodes"> 小説 → 投稿サイト情報</label>
     </fieldset>
     <fieldset class="checks">
@@ -1434,10 +1448,6 @@
       <label><input type="checkbox" data-ui="max.tool.jump-top"> 本文の一番上へ</label>
       <label><input type="checkbox" data-ui="max.tool.jump-bottom"> 本文の一番下へ</label>
     </fieldset>
-    <fieldset class="checks">
-      <legend>その他</legend>
-      <label><input type="checkbox" data-ui="other.status"> 保存状態ラベル</label>
-    </fieldset>
     </div>
     <fieldset id="iphone-max" hidden>
       <legend>iPhone：最大化時の高さ</legend>
@@ -1525,6 +1535,13 @@
     <!-- ひな型 -->
     <div class="settings-panel" data-spanel="templates" role="tabpanel" hidden>
     <div id="template-groups"></div>
+    <!-- 0.97：エピソード入力の「記号」に出す記号 -->
+    <fieldset id="symbol-settings">
+      <legend>記号</legend>
+      <textarea id="symbol-edit" rows="6" spellcheck="false" aria-label="記号の一覧（1行に1つ）"></textarea>
+      <p class="hint">1行に1つ。「」のような括弧は、選んだ文字を囲みます。</p>
+      <button type="button" class="tool" id="symbol-reset">最初の状態に戻す</button>
+    </fieldset>
     </div>
 
     <!-- バックアップ -->
