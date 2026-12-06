@@ -1622,10 +1622,9 @@ body.hide-replace-project-memo [data-replace-ui="project-memo"] { display: none;
 ::highlight(find-hit) { background: #ffd54a; color: #000; }
 
 /* ---------- 表現集（0.97） ---------- */
-.mode-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex: none; }
-.mode-switch button { border: 0; border-radius: 0; padding: 6px 12px; background: transparent; white-space: nowrap; }
-.mode-switch button + button { border-left: 1px solid var(--border); }
-.mode-switch button[aria-selected="true"] { background: var(--accent); color: var(--accent-text); font-weight: 700; }
+.mode-switch { flex: none; white-space: nowrap; }
+/* 表現集を出しているとき（ボタンは「執筆」）は、表現集の画面だと分かるよう色を付ける */
+.mode-switch[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 700; }
 body.phrase-mode .workspace, body.phrase-mode .toolbar-left, body.phrase-mode .screen-nav, body.phrase-mode .drawer-toggle { display: none !important; }
 .phrasebook { flex: 1; min-height: 0; overflow-y: auto; box-sizing: border-box; width: 100%; max-width: 980px; margin: 0 auto;
   padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
@@ -1634,8 +1633,8 @@ body.phrase-mode .workspace, body.phrase-mode .toolbar-left, body.phrase-mode .s
 .phrase-input { flex: 1 1 20em; min-width: 0; min-height: 2.6em; resize: none; font-family: var(--font-body); font-size: 16px; line-height: 1.7; }
 .phrase-add select { flex: none; max-width: 12em; }
 .phrase-cats { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.phrase-chip { border-radius: 999px; padding: 4px 12px; }
-.phrase-chip.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 700; }
+.phrases-cats-dummy {}
+.phrase-cats .phrase-cat-select { width: auto; flex: 0 1 auto; min-width: 10em; max-width: 16em; }
 .phrase-search-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .phrase-search { flex: 1 1 16em; min-width: 0; }
 .phrase-count { color: var(--muted); font-size: 13px; }

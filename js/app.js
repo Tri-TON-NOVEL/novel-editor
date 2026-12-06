@@ -4853,8 +4853,11 @@ function phrasesForBackup() {
 function setPhraseMode(on) {
   document.body.classList.toggle('phrase-mode', on);
   $('phrasebook').hidden = !on;
-  $('mode-write').setAttribute('aria-selected', String(!on));
-  $('mode-phrases').setAttribute('aria-selected', String(on));
+  // ボタンは、今出ていない方の画面の名前にする（押すとそちらへ）
+  const b = $('mode-switch');
+  b.textContent = on ? '執筆' : '表現集';
+  b.title = on ? '小説を書く画面に戻る' : '表現集に切り替える（思いついた表現をメモする。すべての作品で共通）';
+  b.setAttribute('aria-pressed', String(on));
   closeMenus();
   if (on) phrasesUI.render(true); // すかさず書けるよう、入力欄にカーソルを置く
 }
@@ -6682,6 +6685,7 @@ const actions = {
   'sync-save': () => saveNow(),
   'mode-write': () => setPhraseMode(false),
   'mode-phrases': () => setPhraseMode(true),
+  'mode-toggle': () => setPhraseMode(!document.body.classList.contains('phrase-mode')),
   'nav-back': () => navGo(-1),
   'nav-forward': () => navGo(1),
   'copy-episode-notes': openEpisodeNotesCopy,

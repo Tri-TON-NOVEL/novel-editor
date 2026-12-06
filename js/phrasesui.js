@@ -1,4 +1,4 @@
-// 表現集の画面（0.97）。上のバーの「執筆｜表現集」で切り替える。データの扱いは phrases.js
+// 表現集の画面（0.97）。上のバーの「表現集」（表現集を出している間は「執筆」）ボタンで切り替える。データの扱いは phrases.js
 import {
   PHRASES_KEY, PHRASE_CATEGORIES_KEY, PHRASE_DELETED_KEY, UNCATEGORIZED, normalizePhraseDeleted,
   newPhrase, newPhraseCategory, normalizePhrases, normalizePhraseCategories, filterPhrases, phraseCounts, isUncategorized,
@@ -118,18 +118,19 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
   }
 
   // カテゴリーの切り替え（すべて・各カテゴリー・未分類）と、カテゴリーの追加・名前・削除
+  // （0.97：ボタンを並べていたのを、場所を取らないようプルダウンにした）
   function catBar(list, counts, total) {
-    const chip = (id, label, n) => {
-      const b = btn(`${label}（${n}）`, () => { filterCat = id; if (id !== UNCATEGORIZED) addCat = id; render(); }, 'phrase-chip' + (filterCat === id ? ' on' : ''));
-      b.setAttribute('aria-pressed', String(filterCat === id));
-      return b;
-    };
+    const sel = h('select', { className: 'phrase-cat-select' });
+    sel.setAttribute('aria-label', '表示するカテゴリー');
+    sel.append(new Option(`すべて（${total}）`, ''));
+    for (const c of list) sel.append(new Option(`${c.name}（${counts[c.id] || 0}）`, c.id));
+    if (counts[UNCATEGORIZED] || filterCat === UNCATEGORIZED) sel.append(new Option(`未分類（${counts[UNCATEGORIZED] || 0}）`, UNCATEGORIZED));
+    sel.value = filterCat;
+    sel.addEventListener('change', () => { filterCat = sel.value; if (filterCat !== UNCATEGORIZED) addCat = filterCat; render(); });
     const cur = list.find((c) => c.id === filterCat);
     return h('div', { className: 'phrase-cats' },
-      chip('', 'すべて', total),
-      ...list.map((c) => chip(c.id, c.name, counts[c.id] || 0)),
-      counts[UNCATEGORIZED] ? chip(UNCATEGORIZED, '未分類', counts[UNCATEGORIZED]) : null,
-      btn('＋ カテゴリー', addCategory, 'tool phrase-cat-add'),
+      sel,
+      btn('カテゴリー追加', addCategory, 'tool phrase-cat-add'),
       cur ? btn('名前を変える…', () => renameCategory(cur), 'tool') : null,
       cur ? btn('カテゴリーを削除', () => deleteCategory(cur), 'tool danger') : null);
   }
