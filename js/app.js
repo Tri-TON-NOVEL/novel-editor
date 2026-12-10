@@ -3740,7 +3740,9 @@ async function pullLiveRecords() {
   const files = await sync.listLive();
   const myName = sync.liveName();
   const myId = sync.deviceId();
-  const fileSeen = prefObj('sync.liveFiles');
+  // 0.97：前の版で読み込んだ記録も一度だけ開き直して、読み込み済みの印（liveCovered）を付ける
+  const recheck = !prefs.get('sync.liveCoverV2', false);
+  const fileSeen = recheck ? {} : prefObj('sync.liveFiles');
   const seen = prefObj('sync.liveSeen');
   const found = [];
   for (const f of files) {
@@ -3758,11 +3760,14 @@ async function pullLiveRecords() {
     const at = Date.parse(archive.index.createdAt || '') || 0;
     if (!dev || dev === myId || !at || at <= (Date.parse(seen[dev] || '') || 0)) {
       if (stamp) fileSeen[f.name] = stamp;
+      // もう読み込んである記録：その端末の、このころまでの日時付きバックアップは知らせない
+      if (dev && dev !== myId && at) sync.markLiveCovered(archive.index.device?.prefix, at);
       continue;
     }
     found.push({ f, stamp, archive, dev, at });
   }
   prefs.set('sync.liveFiles', fileSeen);
+  if (recheck) prefs.set('sync.liveCoverV2', true);
   found.sort((a, b) => a.at - b.at);
   let any = false;
   for (const x of found) any = (await importLive(x)) || any;
@@ -3774,17 +3779,16 @@ async function importLive({ f, stamp, archive, dev, at }) {
   const myId = sync.deviceId();
   const index = archive.index;
   const who = String(index.device?.prefix || '').replace(/_+$/, '') || 'ほかの端末';
-  const prevAt = Date.parse(prefObj('sync.liveSeen')[dev] || '') || 0;
   // その端末が、この端末の記録を最後に取り込んだときの、この端末の記録の日時（この端末の時計）
   const theirSeenOfMe = Date.parse(index.live?.seen?.[myId] || '') || 0;
-  const coveredFrom = Date.parse(index.live?.coveredFrom || '') || Infinity;
   const finish = () => {
     const seen = prefObj('sync.liveSeen');
     seen[dev] = index.createdAt;
     prefs.set('sync.liveSeen', seen);
     if (stamp) prefs.set('sync.liveFiles', { ...prefObj('sync.liveFiles'), [f.name]: stamp });
-    // 前に取り込んだときから取りこぼしがない：その端末の同じころの日時付きバックアップは、知らせなくてよい
-    if (prevAt && coveredFrom <= prevAt) sync.markLiveCovered(index.device?.prefix, at);
+    // その端末の、この記録のころまでの日時付きバックアップは知らせない（0.97：最新の記録を読み込めば足りる。
+    // 日時付きのバックアップも同じ累積から作るので、その中身は最新の記録に入っている）
+    sync.markLiveCovered(index.device?.prefix, at);
   };
   // 表現集（0.97）：聞かずにまとめる（id ごとに、あとで書き換えた方。消したものは戻さない）
   let phrasesChanged = false;

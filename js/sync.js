@@ -41,7 +41,6 @@ const NAME_RE = /^(.*?)(\d{8}T\d{6}Z|\d{8}-\d{6})\.(?:ayabackup|json)$/;
 const LIVE_RE = /^同期_.+\.ayabackup$/;
 const LIVE_IDLE_MS = 60_000;    // 入力がこれだけ止まったら、最新の記録を上書きする
 const LIVE_PULL_MS = 60_000;    // 開いている間に、ほかの端末の最新の記録を確かめる間隔
-const LIVE_GRACE_MS = 120_000;  // 最新の記録を取り込んだ端末の、同じころの日時付きバックアップは知らせない
 
 export const folderSupported = 'showDirectoryPicker' in window;
 
@@ -605,8 +604,8 @@ export function pullLive() {
   return pulling;
 }
 
-// 最新の記録を取り込み、取りこぼしがないと分かった端末：{ 端末名: その記録の日時(ms) }。
-// その端末の、その日時のころまでの日時付きバックアップは「他の端末の更新」として知らせない
+// 最新の記録を読み込めた端末：{ 端末名: その記録の日時(ms) }。
+// その端末の日時付きバックアップは、起動時には見ない（0.97：最新の記録がいちばん新しい中身なので、それで足りる）
 export function markLiveCovered(devicePrefix, at) {
   const key = String(devicePrefix || '').replace(/_+$/, '');
   if (!key || !at) return;
@@ -617,7 +616,7 @@ export function markLiveCovered(devicePrefix, at) {
 function liveCovers(entry) {
   const key = String(entry?.prefix || '').replace(/_+$/, '');
   const at = Number((prefs.get('sync.liveCovered', {}) || {})[key]) || 0;
-  return !!(key && at && entry.at <= at + LIVE_GRACE_MS);
+  return !!(key && at);
 }
 
 // ---------- 起動時の確認と同期 ----------
@@ -627,13 +626,13 @@ function liveCovers(entry) {
  * 戻り値: null（何もしなくてよい）／{ entry, localChanged }
  */
 export async function findNewer({ ignoreSeen = false } = {}) {
-  // 先に、ほかの端末の最新の記録を取り込む（取り込めた端末の、同じころの日時付きバックアップは知らせない）
+  // 先に、ほかの端末の最新の記録を取り込む。最新の記録を読めた端末の日時付きバックアップは見ない
+  // （残るのは、前の版のアプリを使っていて最新の記録を置かない端末のものだけ）
   await pullLive();
   const list = await listAll();
-  const newest = list[0];
+  const newest = ignoreSeen ? list[0] : list.find((e) => e.mine || !liveCovers(e));
   const last = lastBackup();
   if (!newest || newest.mine) return null;
-  if (!ignoreSeen && liveCovers(newest)) return null;
   if (last && newest.name === last.name) return null;
   // この端末が置いたバックアップパック（中身を読まずに分かる）
   if (prefs.get('sync.myPacks', []).includes(newest.name)) return null;
