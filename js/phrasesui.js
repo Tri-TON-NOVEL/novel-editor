@@ -32,7 +32,7 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
   let book = prefs.get('phrase.tab', 'phrase') === 'vocab' ? 'vocab' : 'phrase';
   const L = () => BOOKS[book];
   // 絞り込み・追加のカテゴリーは、表現集と語彙集で別々に覚える
-  const state = { phrase: { filterCat: '', query: '', addCat: '' }, vocab: { filterCat: '', query: '', addCat: '' } };
+  const state = { phrase: { filterCat: '', query: '', addCat: '', editing: null }, vocab: { filterCat: '', query: '', addCat: '', editing: null } };
   const st = () => state[book];
 
   // 表現集・語彙集は同じ一覧に入っている（book の印で分ける）。書き込むときは、もう一方の分をそのまま残す
@@ -173,28 +173,57 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
     return [sel, menu];
   }
 
-  // 1件。表現集は表現とメモ、語彙集は単語と意味を、その場で書き直せる
+  // 1件。ふだんは読むだけの表示で、「編集」を押すとその1件だけ書き直せる（0.97）。
+  // 編集中は、表現（単語）・メモ（意味）・カテゴリーを変えて「登録」で保存、「キャンセル」で元のまま
   function card(p, list) {
+    const key = L().field;
+    const cat = list.find((c) => c.id === p.categoryId);
+    const date = new Date(p.createdAt);
+    const dateEl = h('span', { className: 'phrase-date', textContent: Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('ja-JP') });
+    if (st().editing !== p.id) {
+      const second = String(p[key] || '');
+      return h('li', { className: 'phrase-card' },
+        h('div', { className: 'phrase-view-text', textContent: p.text }),
+        second.trim() ? h('div', { className: 'phrase-view-second', textContent: second }) : null,
+        h('div', { className: 'phrase-foot' },
+          h('span', { className: 'phrase-cat-name', textContent: cat ? cat.name : '未分類' }),
+          dateEl,
+          h('span', { className: 'spacer' }),
+          btn('編集', () => { st().editing = p.id; render(); root.querySelector('.phrase-card.editing .phrase-text')?.focus(); }, 'tool'),
+          btn('コピー', () => copy(p.text, `この${L().item}`), 'copy'),
+          btn('削除', () => removePhrase(p), 'tool danger')));
+    }
     const text = h('textarea', { className: 'phrase-text', value: p.text, rows: 1, spellcheck: false });
     text.setAttribute('aria-label', L().item);
-    text.addEventListener('input', () => { autoGrow(text); if (text.value.trim()) updateItem(p.id, { text: text.value }); });
-    text.addEventListener('change', () => { if (!text.value.trim()) { text.value = p.text; toast(`${L().item}を空にはできません（消すときは「削除」）`); } });
-    const key = L().field;
     const second = h('textarea', { className: 'phrase-second', value: p[key] || '', rows: 1, spellcheck: false, placeholder: L().fieldHint });
     second.setAttribute('aria-label', L().fieldLabel);
-    second.addEventListener('input', () => { autoGrow(second); updateItem(p.id, { [key]: second.value }); });
-    const sel = catOptions(list, isUncategorized(p, list) ? '' : p.categoryId, { withNew: true, onNew: (c) => { updateItem(p.id, { categoryId: c.id }); render(); } });
+    for (const t of [text, second]) t.addEventListener('input', () => autoGrow(t));
+    const sel = catOptions(list, isUncategorized(p, list) ? '' : p.categoryId, { withNew: true });
     sel.setAttribute('aria-label', 'カテゴリー');
-    sel.addEventListener('change', () => { updateItem(p.id, { categoryId: sel.value }); render(); });
-    const date = new Date(p.createdAt);
-    const li = h('li', { className: 'phrase-card' },
+    const cancel = () => { st().editing = null; render(); };
+    const save = () => {
+      if (!text.value.trim()) { toast(`${L().item}を空にはできません（消すときは「削除」）`); text.focus(); return; }
+      updateItem(p.id, { text: text.value.replace(/\s+$/, ''), [key]: second.value.replace(/\s+$/, ''), categoryId: sel.value });
+      st().editing = null;
+      render();
+      toast(`${L().item}を書き直しました`);
+    };
+    // Esc でキャンセル、Ctrl+Enter（⌘+Enter）で登録
+    const li = h('li', { className: 'phrase-card editing' },
       text,
       second,
       h('div', { className: 'phrase-foot' },
         sel,
-        h('span', { className: 'phrase-date', textContent: Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('ja-JP') }),
-        btn('コピー', () => copy(text.value, `この${L().item}`), 'copy'),
-        btn('削除', () => removePhrase(p), 'tool danger')));
+        dateEl,
+        h('span', { className: 'spacer' }),
+        btn('キャンセル', cancel, 'tool'),
+        btn('登録', save, 'primary')));
+    li.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+      else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+    });
+    // 画面に出てから高さを合わせる（出る前は高さが測れない）
     requestAnimationFrame(() => { autoGrow(text); autoGrow(second); });
     return li;
   }

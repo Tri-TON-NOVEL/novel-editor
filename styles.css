@@ -1694,3 +1694,12 @@ body.phrase-mode .workspace, body.phrase-mode .toolbar-left, body.phrase-mode .s
 .phrase-search-row .phrase-cat-select { width: auto; flex: 0 1 auto; min-width: 9em; max-width: 14em; }
 .phrase-search-row .phrase-cat-menu { flex: none; position: relative; }
 .phrase-search-row .phrase-cat-menu .menu-list { left: 0; right: auto; }
+/* 一覧の1件（0.97）：ふだんは読むだけ。「編集」で書き直す。
+   入力欄は高さを中身に合わせる（全体の textarea の flex: 1 が効くと、縦に並べたときに高さが無視されて文字が欠ける） */
+.phrase-card .phrase-text, .phrase-card .phrase-second { flex: none; min-height: 2.2em; }
+.phrase-card.editing { border-color: var(--accent); }
+.phrase-view-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-body); font-size: 16px; line-height: 1.7; }
+.phrase-view-second { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; color: var(--muted); border-left: 3px solid var(--border); padding-left: 8px; }
+.phrase-cat-name { font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.phrase-foot .spacer { flex: 1; }
+.phrase-add .phrase-input { overflow: hidden; }
