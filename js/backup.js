@@ -109,7 +109,7 @@ export function mergeSharedPrefs(remotePrefs) {
 // 入れないもの：端末ごとの設定（DEVICE_PREFS）・クライアントID・表現集（別にまとめる）・
 //   クラウドのフォルダ・どの表示（簡易／詳細）を使うか・開いている話やタブ・絞り込み・並べ順など、使っているだけで変わる記録
 const SETTING_STAMPS_KEY = 'sync.prefStamps';
-const LIVE_SKIP = /^(gdrive\.|onedrive\.|cloud\.|ep:|memo:|collapsed:|seeded:|uiActive$|sideTab$|story\.(tab|list|expand)$|cs\.|importSite$|epSort$|payoff\.filter$|fsl\.|backupList\.order$|reportLinks$|tableGroup\.)|lastFolder/;
+const LIVE_SKIP = /^(gdrive\.|onedrive\.|cloud\.|ep:|memo:|collapsed:|seeded:|uiActive$|sideTab$|story\.(tab|list|expand)$|phrase\.tab$|cs\.|importSite$|epSort$|payoff\.filter$|fsl\.|backupList\.order$|reportLinks$|tableGroup\.)|lastFolder/;
 export const isLiveSetting = (key) => !DEVICE_PREFS.test(key) && !CLIENT_ID_PREFS.includes(key) && !PHRASE_KEYS.includes(key) && !LIVE_SKIP.test(key);
 
 function settingStamps() {
@@ -254,8 +254,8 @@ export function parseBackup(text) {
 const ENV_LABELS = [
   ['templates', 'ひな型', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
   ['links', 'リンク', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
-  [PHRASES_KEY, '表現集', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
-  [PHRASE_CATEGORIES_KEY, '表現集のカテゴリー', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
+  [PHRASES_KEY, '表現集・語彙集', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
+  [PHRASE_CATEGORIES_KEY, '表現集・語彙集のカテゴリー', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
   ['symbols', '記号', (v) => (Array.isArray(v) ? `${v.length}件` : '')],
   ['accounts', '投稿サイトのアカウント', () => ''],
   ['importPresets', 'TXT インポートの条件', (v) => (Array.isArray(v) ? `${v.length}件` : '')],

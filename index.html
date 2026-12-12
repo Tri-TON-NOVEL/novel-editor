@@ -20,7 +20,7 @@
   <button type="button" class="drawer-toggle" data-action="toggle-drawer" aria-label="目次" title="目次" data-icon="menu">☰ 目次</button>
   <div class="brand" title="文（あや）と文（あや）で綾（あや）を綴る。"><img class="brand-icon" src="icons/header-icon.png?v=90" alt="" aria-hidden="true">あや綴り</div>
   <!-- 0.97：執筆（小説）と表現集（すべての作品で使う）の切り替え。押すと名前が入れ替わる（今は出ていない方の画面の名前） -->
-  <button type="button" class="tool mode-switch" id="mode-switch" data-action="mode-toggle" aria-pressed="false" title="表現集に切り替える（思いついた表現をメモする。すべての作品で共通）">表現集</button>
+  <button type="button" class="tool mode-switch" id="mode-switch" data-action="mode-toggle" aria-pressed="false" title="表現集・語彙集に切り替える（思いついた表現や語をメモする。すべての作品で共通）">表現</button>
   <div class="screen-nav" id="screen-nav">
     <button type="button" class="history" data-action="nav-back" id="nav-back" title="前の画面へ戻る" aria-label="前の画面へ戻る" disabled>←</button>
     <button type="button" class="history" data-action="nav-forward" id="nav-forward" title="次の画面へ進む" aria-label="次の画面へ進む" disabled>→</button>
@@ -127,6 +127,21 @@
       <div class="ep-search">
         <form role="search" class="search-form" action="#" autocomplete="off"><input type="search" id="ep-search" name="q" placeholder="検索（タイトル・本文・プロット・メモ）" aria-label="エピソードを検索" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></form>
       </div>
+      <div class="ep-done-tools">
+        <select id="ep-done-filter" aria-label="完了のチェックで絞り込む">
+          <option value="">すべての話</option>
+          <option value="todo">未完了だけ</option>
+          <option value="done">完了だけ</option>
+        </select>
+        <span class="count" id="ep-done-count"></span>
+        <details class="menu chapter-menu" id="ep-done-menu">
+          <summary class="tool" aria-label="完了のチェックをまとめて付け外し" title="完了のチェックをまとめて付け外し">⋯</summary>
+          <div class="menu-list">
+            <button type="button" id="ep-done-all">すべて完了にする…</button>
+            <button type="button" id="ep-done-none">完了をすべて外す…</button>
+          </div>
+        </details>
+      </div>
       <ol class="episode-list" id="episode-list"></ol>
     </nav>
   </aside>
@@ -220,6 +235,7 @@
       <section class="field mx" data-field="title">
         <div class="field-head">
           <label for="ep-title" id="ep-label">エピソードタイトル</label>
+          <label class="inline-check ep-done-check" title="作業が終わった話に付けます（目次で「未完了だけ」などに絞り込めます）"><input type="checkbox" id="ep-done"> 完了</label>
           <span class="count" id="count-ep-title"></span>
           <span class="spacer"></span>
           <button type="button" class="tool max-btn" data-max="title" aria-label="エピソードタイトルを最大化" title="最大化">⤢</button>
@@ -252,7 +268,7 @@
                 <summary class="tool" data-icon="symbols" aria-label="記号" title="記号">記号</summary>
                 <div class="menu-list symbol-list" id="symbol-list"></div>
               </details>
-              <button type="button" class="tool" data-action="add-phrase" data-max-tool="phrase" title="選んだ文字を表現集に登録する">表現</button>
+              <button type="button" class="tool" data-action="add-phrase" data-max-tool="phrase" title="選んだ文字を表現集・語彙集に登録する">表現</button>
               <button type="button" class="tool" data-action="auto-indent" data-max-tool="indent" title="段落の先頭に全角スペースを入れる">字下げ</button>
               <details class="menu" id="image-menu" data-max-tool="image-list">
                 <summary class="tool" title="本文にある画像の一覧（押すとみてみんのページが開きます）">画像 <span class="badge" id="image-count">0</span></summary>
@@ -1284,7 +1300,7 @@
     <fieldset class="checks">
       <legend>上部バー</legend>
       <label><input type="checkbox" data-ui="editor.drawer"> ☰ 目次（狭い画面）</label>
-      <label><input type="checkbox" data-ui="editor.mode-switch"> 表現集／執筆</label>
+      <label><input type="checkbox" data-ui="editor.mode-switch"> 表現／執筆</label>
       <label><input type="checkbox" data-ui="editor.screen-nav"> 戻る・進む</label>
       <label><input type="checkbox" data-ui="editor.file"> 作品</label>
       <label><input type="checkbox" data-ui="editor.novel"> 小説</label>

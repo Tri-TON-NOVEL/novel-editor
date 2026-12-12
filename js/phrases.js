@@ -116,3 +116,23 @@ export function mergePhraseBook(mine, remote, now = Date.now()) {
   const categories = [...byId.values()].filter(alive);
   return { items, categories, deleted };
 }
+
+// ---------- 語彙集（0.97） ----------
+// 表現集と同じ一覧（phrases・phraseCategories・phraseDeleted）に入れ、book: 'vocab' の印で分ける。
+// 印のないものは表現集（前の版のデータのまま）。同じ一覧なので、バックアップ・同期・消した記録はそのまま使える
+export const BOOKS = {
+  phrase: {
+    title: '表現集', item: '表現', input: '思いついた表現（Enter で追加）', note: 'メモ（使いたい場面・出典など）',
+    catExample: '例：笑い、表情、情景', search: '表現・メモを検索（スペースで区切ると、すべてを含むもの）',
+    empty: 'まだ表現がありません。上の欄に書いて Enter で追加できます。',
+  },
+  vocab: {
+    title: '語彙集', item: '語', input: '覚えておきたい語（Enter で追加）', note: '意味・使い方・メモ',
+    catExample: '例：動き、色、気持ち', search: '語・メモを検索（スペースで区切ると、すべてを含むもの）',
+    empty: 'まだ語がありません。上の欄に書いて Enter で追加できます。',
+  },
+};
+export const bookOf = (x) => (x?.book === 'vocab' ? 'vocab' : 'phrase');
+export const inBook = (list, book) => (list || []).filter((x) => bookOf(x) === book);
+// 新しく作る表現・語・カテゴリーに印を付ける（表現集は印を付けない＝前の版と同じ形）
+export const withBook = (x, book) => (book === 'vocab' ? { ...x, book: 'vocab' } : x);

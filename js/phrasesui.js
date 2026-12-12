@@ -1,6 +1,6 @@
-// 表現集の画面（0.97）。上のバーの「表現集」（表現集を出している間は「執筆」）ボタンで切り替える。データの扱いは phrases.js
+// 表現集・語彙集の画面（0.97）。上のバーの「表現」（出している間は「執筆」）ボタンで切り替え、中の「表現集｜語彙集」で選ぶ。データの扱いは phrases.js
 import {
-  PHRASES_KEY, PHRASE_CATEGORIES_KEY, PHRASE_DELETED_KEY, UNCATEGORIZED, normalizePhraseDeleted,
+  PHRASES_KEY, PHRASE_CATEGORIES_KEY, PHRASE_DELETED_KEY, UNCATEGORIZED, normalizePhraseDeleted, BOOKS, bookOf, inBook, withBook,
   newPhrase, newPhraseCategory, normalizePhrases, normalizePhraseCategories, filterPhrases, phraseCounts, isUncategorized,
 } from './phrases.js';
 
@@ -26,14 +26,20 @@ function autoGrow(t) {
  *              onChange()：表現集を書き換えたとき（同期の印を付ける） }
  */
 export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange = () => {} }) {
-  let filterCat = ''; // '' すべて／UNCATEGORIZED／カテゴリーの id
-  let query = '';
-  let addCat = ''; // 「追加」で付けるカテゴリー（いま絞り込んでいるカテゴリーに合わせる）
+  // 0.97：表現集と語彙集を、上の「表現集｜語彙集」で切り替える。どちらを出しているかは端末ごと（同期しない）
+  let book = prefs.get('phrase.tab', 'phrase') === 'vocab' ? 'vocab' : 'phrase';
+  const L = () => BOOKS[book];
+  // 絞り込み・追加のカテゴリーは、表現集と語彙集で別々に覚える
+  const state = { phrase: { filterCat: '', query: '', addCat: '' }, vocab: { filterCat: '', query: '', addCat: '' } };
+  const st = () => state[book];
 
-  const items = () => normalizePhrases(prefs.get(PHRASES_KEY, []));
-  const cats = () => normalizePhraseCategories(prefs.get(PHRASE_CATEGORIES_KEY, []));
-  const saveItems = (list) => { prefs.set(PHRASES_KEY, list); onChange(); };
-  const saveCats = (list) => { prefs.set(PHRASE_CATEGORIES_KEY, list); onChange(); };
+  // 表現集・語彙集は同じ一覧に入っている（book の印で分ける）。書き込むときは、もう一方の分をそのまま残す
+  const allItems = () => normalizePhrases(prefs.get(PHRASES_KEY, []));
+  const allCats = () => normalizePhraseCategories(prefs.get(PHRASE_CATEGORIES_KEY, []));
+  const items = (b = book) => inBook(allItems(), b);
+  const cats = (b = book) => inBook(allCats(), b);
+  const saveItems = (list, b = book) => { prefs.set(PHRASES_KEY, [...allItems().filter((x) => bookOf(x) !== b), ...list]); onChange(); };
+  const saveCats = (list, b = book) => { prefs.set(PHRASE_CATEGORIES_KEY, [...allCats().filter((x) => bookOf(x) !== b), ...list]); onChange(); };
   // 消した記録（ほかの端末の記録とまとめたときに、消したものが戻らないように）
   const markDeleted = (id) => prefs.set(PHRASE_DELETED_KEY, { ...normalizePhraseDeleted(prefs.get(PHRASE_DELETED_KEY, {})), [id]: new Date().toISOString() });
   const touch = (p) => { p.updatedAt = new Date().toISOString(); };
@@ -47,22 +53,23 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
     saveItems(list);
   }
 
-  // 名前を聞いてカテゴリーを作る。作ったカテゴリー（やめた・同じ名前があるときは null）
-  async function createCategory() {
-    const name = (await askText('カテゴリーの名前（例：笑い、表情、情景）', '', { ok: '追加' }))?.trim();
+
+  // 名前を聞いてカテゴリーを作る。作ったカテゴリー（やめた・同じ名前があるときは null）。b：表現集・語彙集のどちらに作るか
+  async function createCategory(b = book) {
+    const name = (await askText(`カテゴリーの名前（${BOOKS[b].catExample}）`, '', { ok: '追加' }))?.trim();
     if (!name) return null;
-    const list = cats();
+    const list = cats(b);
     if (list.some((c) => c.name === name)) { toast(`「${name}」はもうあります`); return null; }
-    const c = newPhraseCategory(name);
-    saveCats([...list, c]);
+    const c = withBook(newPhraseCategory(name), b);
+    saveCats([...list, c], b);
     return c;
   }
 
   async function addCategory() {
     const c = await createCategory();
     if (!c) return;
-    filterCat = c.id;
-    addCat = c.id;
+    st().filterCat = c.id;
+    st().addCat = c.id;
     render();
   }
 
@@ -75,18 +82,18 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
 
   async function deleteCategory(c) {
     const n = items().filter((p) => p.categoryId === c.id).length;
-    if (!(await ask(`カテゴリー「${c.name}」を削除しますか？${n ? `\n中の${n}件の表現は消えずに「未分類」になります。` : ''}`, { ok: '削除', danger: true }))) return;
+    if (!(await ask(`カテゴリー「${c.name}」を削除しますか？${n ? `\n中の${n}件の${L().item}は消えずに「未分類」になります。` : ''}`, { ok: '削除', danger: true }))) return;
     markDeleted(c.id);
     saveCats(cats().filter((x) => x.id !== c.id));
     // 表現の categoryId はそのまま（消したカテゴリーのものは未分類として出す。ほかの端末のバックアップとまとめても崩れない）
-    if (filterCat === c.id) filterCat = '';
-    if (addCat === c.id) addCat = '';
+    if (st().filterCat === c.id) st().filterCat = '';
+    if (st().addCat === c.id) st().addCat = '';
     render();
   }
 
   async function removePhrase(p) {
     const head = p.text.length > 30 ? `${p.text.slice(0, 30)}…` : p.text;
-    if (!(await ask(`この表現を削除しますか？\n「${head}」`, { ok: '削除', danger: true }))) return;
+    if (!(await ask(`この${L().item}を削除しますか？\n「${head}」`, { ok: '削除', danger: true }))) return;
     markDeleted(p.id);
     saveItems(items().filter((x) => x.id !== p.id));
     render();
@@ -103,19 +110,19 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
   // すかさずメモする欄（いちばん上）
   function quickAdd(list) {
     const input = h('textarea', { className: 'phrase-input', rows: 1, spellcheck: false,
-      placeholder: '思いついた表現（Enter で追加）', title: 'Enter で追加。改行は Shift+Enter' });
-    input.setAttribute('aria-label', '新しい表現');
-    const sel = catOptions(list, addCat);
-    sel.setAttribute('aria-label', '追加する表現のカテゴリー');
-    sel.addEventListener('change', () => { addCat = sel.value; });
+      placeholder: L().input, title: 'Enter で追加。改行は Shift+Enter' });
+    input.setAttribute('aria-label', `新しい${L().item}`);
+    const sel = catOptions(list, st().addCat);
+    sel.setAttribute('aria-label', `追加する${L().item}のカテゴリー`);
+    sel.addEventListener('change', () => { st().addCat = sel.value; });
     const add = () => {
       const text = input.value.replace(/\s+$/, '');
       if (!text.trim()) { input.focus(); return; }
-      saveItems([...items(), newPhrase({ text, categoryId: sel.value })]);
-      addCat = sel.value;
+      saveItems([...items(), withBook(newPhrase({ text, categoryId: sel.value }), book)]);
+      st().addCat = sel.value;
       input.value = '';
       render(true);
-      toast('表現を追加しました');
+      toast(`${L().item}を追加しました`);
     };
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); add(); }
@@ -131,10 +138,10 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
     sel.setAttribute('aria-label', '表示するカテゴリー');
     sel.append(new Option(`すべて（${total}）`, ''));
     for (const c of list) sel.append(new Option(`${c.name}（${counts[c.id] || 0}）`, c.id));
-    if (counts[UNCATEGORIZED] || filterCat === UNCATEGORIZED) sel.append(new Option(`未分類（${counts[UNCATEGORIZED] || 0}）`, UNCATEGORIZED));
-    sel.value = filterCat;
-    sel.addEventListener('change', () => { filterCat = sel.value; if (filterCat !== UNCATEGORIZED) addCat = filterCat; render(); });
-    const cur = list.find((c) => c.id === filterCat);
+    if (counts[UNCATEGORIZED] || st().filterCat === UNCATEGORIZED) sel.append(new Option(`未分類（${counts[UNCATEGORIZED] || 0}）`, UNCATEGORIZED));
+    sel.value = st().filterCat;
+    sel.addEventListener('change', () => { st().filterCat = sel.value; if (st().filterCat !== UNCATEGORIZED) st().addCat = st().filterCat; render(); });
+    const cur = list.find((c) => c.id === st().filterCat);
     return h('div', { className: 'phrase-cats' },
       sel,
       btn('カテゴリー追加', addCategory, 'tool phrase-cat-add'),
@@ -144,10 +151,10 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
 
   function card(p, list) {
     const text = h('textarea', { className: 'phrase-text', value: p.text, rows: 1, spellcheck: false });
-    text.setAttribute('aria-label', '表現');
+    text.setAttribute('aria-label', L().item);
     text.addEventListener('input', () => { autoGrow(text); if (text.value.trim()) updateItem(p.id, { text: text.value }); });
-    text.addEventListener('change', () => { if (!text.value.trim()) { text.value = p.text; toast('表現を空にはできません（消すときは「削除」）'); } });
-    const note = h('input', { type: 'text', className: 'phrase-note', value: p.note || '', placeholder: 'メモ（使いたい場面・出典など）', autocomplete: 'off' });
+    text.addEventListener('change', () => { if (!text.value.trim()) { text.value = p.text; toast(`${L().item}を空にはできません（消すときは「削除」）`); } });
+    const note = h('input', { type: 'text', className: 'phrase-note', value: p.note || '', placeholder: L().note, autocomplete: 'off' });
     note.setAttribute('aria-label', 'メモ');
     note.addEventListener('input', () => updateItem(p.id, { note: note.value }));
     const sel = catOptions(list, isUncategorized(p, list) ? '' : p.categoryId);
@@ -160,31 +167,51 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
         sel,
         note,
         h('span', { className: 'phrase-date', textContent: Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('ja-JP') }),
-        btn('コピー', () => copy(text.value, 'この表現'), 'copy'),
+        btn('コピー', () => copy(text.value, `この${L().item}`), 'copy'),
         btn('削除', () => removePhrase(p), 'tool danger')));
     requestAnimationFrame(() => autoGrow(text));
     return li;
   }
 
+  // 「表現集｜語彙集」の切り替え（0.97）
+  function bookTabs() {
+    const bar = h('div', { className: 'phrase-books', role: 'tablist' });
+    bar.setAttribute('aria-label', '表現集と語彙集の切り替え');
+    for (const b of ['phrase', 'vocab']) {
+      const t = btn(BOOKS[b].title, () => setBook(b, true), 'tool phrase-book-tab');
+      t.setAttribute('role', 'tab');
+      t.setAttribute('aria-selected', String(b === book));
+      if (b === book) t.classList.add('selected');
+      bar.append(t);
+    }
+    return bar;
+  }
+
+  function setBook(b, focusInput = false) {
+    book = b === 'vocab' ? 'vocab' : 'phrase';
+    prefs.set('phrase.tab', book);
+    render(focusInput);
+  }
+
   function render(focusInput = false) {
     const all = items();
     const list = cats();
-    if (filterCat && filterCat !== UNCATEGORIZED && !list.some((c) => c.id === filterCat)) filterCat = '';
+    if (st().filterCat && st().filterCat !== UNCATEGORIZED && !list.some((c) => c.id === st().filterCat)) st().filterCat = '';
     const counts = phraseCounts(all, list);
     const add = quickAdd(list);
-    const search = h('input', { type: 'search', className: 'phrase-search', value: query, placeholder: '表現・メモを検索（スペースで区切ると、すべてを含むもの）' });
-    search.setAttribute('aria-label', '表現集を検索');
+    const search = h('input', { type: 'search', className: 'phrase-search', value: st().query, placeholder: L().search });
+    search.setAttribute('aria-label', `${L().title}を検索`);
     const listEl = h('ul', { className: 'phrase-list' });
     const fill = () => {
-      const rows = filterPhrases(items(), cats(), { categoryId: filterCat, query });
+      const rows = filterPhrases(items(), cats(), { categoryId: st().filterCat, query: st().query });
       listEl.replaceChildren(...(rows.length ? rows.map((p) => card(p, list))
-        : [h('li', { className: 'phrase-empty', textContent: all.length ? '条件に合う表現はありません。' : 'まだ表現がありません。上の欄に書いて Enter で追加できます。' })]));
+        : [h('li', { className: 'phrase-empty', textContent: all.length ? `条件に合う${L().item}はありません。` : L().empty })]));
       countEl.textContent = `${rows.length}件` + (rows.length !== all.length ? `（全${all.length}件）` : '');
     };
     const countEl = h('span', { className: 'phrase-count' });
-    search.addEventListener('input', () => { query = search.value; fill(); });
+    search.addEventListener('input', () => { st().query = search.value; fill(); });
     root.replaceChildren(
-      h('h1', { className: 'view-title', textContent: '表現集' }),
+      bookTabs(),
       add.el,
       catBar(list, counts, all.length),
       h('div', { className: 'phrase-search-row' }, search, countEl),
@@ -194,32 +221,44 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
   }
 
   /**
-   * エピソードの入力欄で選んだ文字を、表現集に登録する画面（0.97）。
-   * カテゴリーを選んで（その場で追加もできる）「登録」。登録したら true、やめたら false
+   * エピソードの入力欄で選んだ文字を、表現集か語彙集に登録する画面（0.97）。
+   * 登録先（表現集・語彙集）とカテゴリーを選んで（その場で追加もできる）「登録」。登録したら true、やめたら false
    */
   function addFromText(selected) {
     return new Promise((resolve) => {
+      let dest = book; // 最初は、いま表現の画面で選んでいる方
       const dlg = h('dialog', { className: 'ask-dialog phrase-add-dialog' });
       const text = h('textarea', { className: 'phrase-text', value: selected, rows: 2, spellcheck: false });
-      text.setAttribute('aria-label', '登録する表現');
+      text.setAttribute('aria-label', '登録する文字');
       text.addEventListener('input', () => autoGrow(text));
-      const list = cats();
-      const sel = catOptions(list, addCat);
-      sel.setAttribute('aria-label', 'カテゴリー');
+      const destSel = h('select', { className: 'phrase-dest' });
+      destSel.setAttribute('aria-label', '登録先');
+      for (const b of ['phrase', 'vocab']) destSel.append(new Option(BOOKS[b].title, b));
+      destSel.value = dest;
+      const catBox = h('span', { className: 'phrase-add-cat-sel' });
+      let sel = null;
+      const note = h('input', { type: 'text', className: 'phrase-note', placeholder: BOOKS[dest].note, autocomplete: 'off' });
+      note.setAttribute('aria-label', 'メモ');
+      const fillCats = () => {
+        sel = catOptions(cats(dest), state[dest].addCat);
+        sel.setAttribute('aria-label', 'カテゴリー');
+        catBox.replaceChildren(sel);
+        note.placeholder = BOOKS[dest].note;
+      };
+      fillCats();
+      destSel.addEventListener('change', () => { dest = destSel.value === 'vocab' ? 'vocab' : 'phrase'; fillCats(); });
       const addBtn = btn('カテゴリー追加', async () => {
-        const c = await createCategory();
+        const c = await createCategory(dest);
         if (!c) return;
         sel.append(new Option(c.name, c.id));
         sel.value = c.id;
       }, 'tool');
-      const note = h('input', { type: 'text', className: 'phrase-note', placeholder: 'メモ（使いたい場面・出典など）', autocomplete: 'off' });
-      note.setAttribute('aria-label', 'メモ');
       const cancel = h('button', { type: 'button', textContent: 'キャンセル' });
       const ok = h('button', { type: 'submit', textContent: '登録', className: 'primary' });
       const form = h('form', { method: 'dialog', className: 'dialog' },
-        h('p', { className: 'ask-message', textContent: '表現集に登録' }),
+        h('p', { className: 'ask-message' }, destSel, ' に登録'),
         text,
-        h('div', { className: 'phrase-add-cat' }, sel, addBtn),
+        h('div', { className: 'phrase-add-cat' }, catBox, addBtn),
         note,
         h('div', { className: 'dialog-foot' }, cancel, ok));
       dlg.append(form);
@@ -237,10 +276,10 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
         e.preventDefault();
         const value = text.value.replace(/\s+$/, '');
         if (!value.trim()) { text.focus(); return; }
-        saveItems([...items(), newPhrase({ text: value, categoryId: sel.value, note: note.value.trim() })]);
-        addCat = sel.value; // 次に登録するときも、同じカテゴリーを最初に選んでおく
-        const name = list.concat(cats()).find((c) => c.id === sel.value)?.name || '未分類';
-        toast(`表現集（${name}）に登録しました`);
+        saveItems([...items(dest), withBook(newPhrase({ text: value, categoryId: sel.value, note: note.value.trim() }), dest)], dest);
+        state[dest].addCat = sel.value; // 次に登録するときも、同じカテゴリーを最初に選んでおく
+        const name = cats(dest).find((c) => c.id === sel.value)?.name || '未分類';
+        toast(`${BOOKS[dest].title}（${name}）に登録しました`);
         if (!root.hidden) render();
         finish(true);
       });
@@ -252,5 +291,5 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
     });
   }
 
-  return { render, addFromText, focusInput: () => root.querySelector('.phrase-input')?.focus() };
+  return { render, addFromText, setBook, focusInput: () => root.querySelector('.phrase-input')?.focus() };
 }

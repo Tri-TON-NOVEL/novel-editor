@@ -573,6 +573,51 @@ function sortedEpisodeIndexes(indexes = project.episodes.map((_, i) => i)) {
   return idx;
 }
 
+
+// ---------- 作業完了のチェック（0.97） ----------
+// エピソードの ep.done（true のときだけ持つ。外したら消す＝前の版のデータと同じ形）。
+// エピソードエリアのチェックで付け外しし、目次で「完了」「未完了」に絞り込む（全話の見直しで、どこまで済んだか分かるように）
+let epDoneFilter = ''; // '' すべて ／ 'done' 完了だけ ／ 'todo' 未完了だけ（端末にも作品にも残さない）
+const isDone = (ep) => !!ep?.done;
+function doneFiltered(indexes) {
+  if (!epDoneFilter) return indexes;
+  const want = epDoneFilter === 'done';
+  return indexes.filter((i) => isDone(project.episodes[i]) === want);
+}
+
+function renderDoneTools() {
+  const total = project.episodes.length;
+  const n = project.episodes.filter(isDone).length;
+  $('ep-done-filter').value = epDoneFilter;
+  $('ep-done-count').textContent = `完了 ${n}／${total}`;
+  $('ep-done').checked = isDone(episode());
+}
+
+function setEpisodeDone(ep, on) {
+  if (!ep || isDone(ep) === on) return;
+  if (on) ep.done = true;
+  else delete ep.done;
+  changed();
+  renderEpisodeList();
+}
+
+// 作品のすべての話に、完了を付ける・外す（外すのは、見直しを初めからやり直すとき）
+async function setAllDone(on) {
+  closeMenus();
+  const total = project.episodes.length;
+  const change = project.episodes.filter((e) => isDone(e) !== on).length;
+  if (!total) { toast('エピソードがありません'); return; }
+  if (!change) { toast(on ? 'すべての話が、もう完了です' : '完了の話はありません'); return; }
+  const msg = on ? `この作品のすべての話（${total}話）を「完了」にしますか？` : `この作品のすべての話の「完了」を外しますか？（今は ${change}話が完了）`;
+  if (!(await ask(msg, { ok: on ? '完了にする' : '外す' }))) return;
+  for (const ep of project.episodes) {
+    if (on) ep.done = true;
+    else delete ep.done;
+  }
+  changed();
+  renderEpisodeList();
+  toast(on ? `${total}話を完了にしました` : `${change}話の完了を外しました`);
+}
 function renderSortControls() {
   $('ep-grouping').value = epSort.grouped ? 'chapters' : 'flat';
   $('ep-sort').value = epSort.key;
@@ -683,7 +728,10 @@ function chapterMenu(ch) {
 function episodeRow(i, sort, flat = false) {
   const ep = project.episodes[i];
   const b = Object.assign(document.createElement('button'), { type: 'button', title: episodeName(ep) });
-  b.append(Object.assign(document.createElement('span'), { className: 'ep-name', textContent: episodeName(ep) }));
+  const nameEl = Object.assign(document.createElement('span'), { className: 'ep-name' });
+  if (isDone(ep)) nameEl.append(Object.assign(document.createElement('span'), { className: 'ep-done-mark', textContent: '✓', title: '完了' }));
+  nameEl.append(episodeName(ep));
+  b.append(nameEl);
   const meta = [];
   if (flat) meta.push(ep.chapterId ? chapterName(project.chapters.find((c) => c.id === ep.chapterId)) : '未分類');
   if (sort.meta) meta.push(sort.meta(ep));
@@ -765,7 +813,7 @@ function findHits(ep, q = epSearch) {
 
 function renderSearchResults(list) {
   // 並べ方は目次と同じ並び順・昇順／降順（検索中も切り替えられる。章あり・なしは関係なく1列に並べる）
-  const found = sortedEpisodeIndexes().map((i) => ({ i, hits: findHits(project.episodes[i]) })).filter((r) => r.hits.length);
+  const found = doneFiltered(sortedEpisodeIndexes()).map((i) => ({ i, hits: findHits(project.episodes[i]) })).filter((r) => r.hits.length);
   const total = found.reduce((n, r) => n + r.hits.length, 0);
   list.append(Object.assign(document.createElement('li'), {
     className: 'search-head',
@@ -803,11 +851,12 @@ function jumpToSearchHit(i) {
 function renderEpisodeList() {
   const list = $('episode-list');
   list.replaceChildren();
+  renderDoneTools();
   if (epSearch) { renderSearchResults(list); return; }
   const sort = EP_SORTS[epSort.key];
   // 「章なし」は章を抜きにして、全エピソードを選択した条件で並べる
   if (!epSort.grouped) {
-    for (const i of sortedEpisodeIndexes()) list.append(episodeRow(i, sort, true));
+    for (const i of doneFiltered(sortedEpisodeIndexes())) list.append(episodeRow(i, sort, true));
     return;
   }
   const collapsed = collapsedSet();
@@ -825,6 +874,7 @@ function renderEpisodeList() {
     const key = g.chapter ? g.chapter.id : UNCAT;
     // 未分類は、中身があるときか、目次に出す章が1つもないときに出す
     if (!g.chapter && !g.indexes.length && chapterGroups.length) continue;
+    if (epDoneFilter && !doneFiltered(g.indexes).length) continue; // 絞り込み中は、当てはまる話のない章を出さない
     const isPart = !!g.chapter && levelOf(g.chapter) === 1;
     if (isPart) { inPart = nested; partClosed = false; }
     if (!g.chapter) { inPart = false; partClosed = false; }
@@ -843,13 +893,13 @@ function renderEpisodeList() {
     toggle.append(
       Object.assign(document.createElement('span'), { className: 'caret', textContent: isOpen ? '▾' : '▸' }),
       Object.assign(document.createElement('span'), { className: 'chapter-name', textContent: name }),
-      Object.assign(document.createElement('span'), { className: 'chapter-count', textContent: `${g.indexes.length}` }));
+      Object.assign(document.createElement('span'), { className: 'chapter-count', textContent: epDoneFilter ? `${doneFiltered(g.indexes).length}／${g.indexes.length}` : `${g.indexes.length}` }));
     head.append(toggle);
     if (g.chapter) head.append(chapterMenu(g.chapter));
     list.append(head);
     if (!isOpen) continue;
 
-    for (const i of sortedEpisodeIndexes(g.indexes)) {
+    for (const i of doneFiltered(sortedEpisodeIndexes(g.indexes))) {
       const row = episodeRow(i, sort);
       if (inPart && !isPart) row.classList.add('in-part');
       list.append(row);
@@ -994,6 +1044,7 @@ function showEpisode() {
   const ep = episode();
   const d = cur();
   el.epTitle.value = d.title;
+  $('ep-done').checked = isDone(ep);
   el.foreword.value = d.foreword;
   el.body.value = d.body;
   el.afterword.value = d.afterword;
@@ -3740,9 +3791,7 @@ async function pullLiveRecords() {
   const files = await sync.listLive();
   const myName = sync.liveName();
   const myId = sync.deviceId();
-  // 0.97：前の版で読み込んだ記録も一度だけ開き直して、読み込み済みの印（liveCovered）を付ける
-  const recheck = !prefs.get('sync.liveCoverV2', false);
-  const fileSeen = recheck ? {} : prefObj('sync.liveFiles');
+  const fileSeen = prefObj('sync.liveFiles');
   const seen = prefObj('sync.liveSeen');
   const found = [];
   for (const f of files) {
@@ -3760,14 +3809,11 @@ async function pullLiveRecords() {
     const at = Date.parse(archive.index.createdAt || '') || 0;
     if (!dev || dev === myId || !at || at <= (Date.parse(seen[dev] || '') || 0)) {
       if (stamp) fileSeen[f.name] = stamp;
-      // もう読み込んである記録：その端末の、このころまでの日時付きバックアップは知らせない
-      if (dev && dev !== myId && at) sync.markLiveCovered(archive.index.device?.prefix, at);
       continue;
     }
     found.push({ f, stamp, archive, dev, at });
   }
   prefs.set('sync.liveFiles', fileSeen);
-  if (recheck) prefs.set('sync.liveCoverV2', true);
   found.sort((a, b) => a.at - b.at);
   let any = false;
   for (const x of found) any = (await importLive(x)) || any;
@@ -3786,9 +3832,7 @@ async function importLive({ f, stamp, archive, dev, at }) {
     seen[dev] = index.createdAt;
     prefs.set('sync.liveSeen', seen);
     if (stamp) prefs.set('sync.liveFiles', { ...prefObj('sync.liveFiles'), [f.name]: stamp });
-    // その端末の、この記録のころまでの日時付きバックアップは知らせない（0.97：最新の記録を読み込めば足りる。
-    // 日時付きのバックアップも同じ累積から作るので、その中身は最新の記録に入っている）
-    sync.markLiveCovered(index.device?.prefix, at);
+    // sync.liveSeen に入れた日時より前に、その端末が作った日時付きバックアップは、起動時に知らせない（sync.findNewer）
   };
   // 表現集（0.97）：聞かずにまとめる（id ごとに、あとで書き換えた方。消したものは戻さない）
   let phrasesChanged = false;
@@ -3911,6 +3955,38 @@ async function importLive({ f, stamp, archive, dev, at }) {
   }
   finish();
   return take.length > 0 || phrasesChanged || settingsChanged.length > 0;
+}
+
+// 日時付きのバックアップ（ほかの端末）の中身が、もうこの端末に届いているか（0.97。sync.findNewer から呼ぶ）。
+// 入っている話・作品資料ごとに、この端末の今の中身と同じか、そのバックアップのあとにこの端末で書き換えたものなら「届いている」。
+// 1つでも違えば false（「他の端末で新しいバックアップがあります」と知らせる）
+async function backupAlreadyHere(archive) {
+  const index = archive.index;
+  const items = (index.items || []).filter((x) => x.type === 'episode' || x.type === 'materials');
+  if (!items.length) return false;
+  const made = Date.parse(index.createdAt || '') || 0;
+  await flush();
+  const projects = await allProjects();
+  const mine = observeMine(projects);
+  const newerHere = (workId, key) => !!made && (mine[workId]?.[key] || 0) > made;
+  const reader = { ...archive, source: bufferedSource(archive.source) };
+  for (const item of items) {
+    const workId = item.project?.workId;
+    const local = projects.find((p) => p.workId === workId);
+    if (!local) return false;
+    const block = (index.blocks || []).find((b) => (item.blockIds || []).includes(b.id) && b.kind === item.type);
+    if (!block) return false;
+    const data = await readArchiveBlock(reader, block);
+    if (item.type === 'episode') {
+      const ep = local.episodes.find((e) => e.id === data.id);
+      if (!ep) return false;
+      if (episodeSignature(ep) !== episodeSignature(data) && !newerHere(workId, data.id)) return false;
+    } else {
+      const same = materialsSignature(local) === materialsSignature(normalize({ ...local, ...data, id: local.id, workId, episodes: local.episodes }));
+      if (!same && !newerHere(workId, '#materials')) return false;
+    }
+  }
+  return true;
 }
 
 // ほかの端末から受け取った設定を、画面に反映する（表示・作品メニューの順・ひな型・リンク・記号・表現集）
@@ -4884,7 +4960,7 @@ function phrasesForBackup() {
 function addSelectionToPhrases() {
   const picked = (t) => (t && !t.closest('dialog') && typeof t.selectionStart === 'number' ? t.value.slice(t.selectionStart, t.selectionEnd) : '');
   const text = [lastEditable, target()].map(picked).find((s) => s.trim()) || '';
-  if (!text.trim()) { toast('表現集に登録する文字を選択してから押してください'); return; }
+  if (!text.trim()) { toast('表現集・語彙集に登録する文字を選択してから押してください'); return; }
   return phrasesUI.addFromText(text.trim());
 }
 
@@ -4893,8 +4969,8 @@ function setPhraseMode(on) {
   $('phrasebook').hidden = !on;
   // ボタンは、今出ていない方の画面の名前にする（押すとそちらへ）
   const b = $('mode-switch');
-  b.textContent = on ? '執筆' : '表現集';
-  b.title = on ? '小説を書く画面に戻る' : '表現集に切り替える（思いついた表現をメモする。すべての作品で共通）';
+  b.textContent = on ? '執筆' : '表現';
+  b.title = on ? '小説を書く画面に戻る' : '表現集・語彙集に切り替える（思いついた表現や語をメモする。すべての作品で共通）';
   b.setAttribute('aria-pressed', String(on));
   closeMenus();
   if (on) phrasesUI.render(true); // すかさず書けるよう、入力欄にカーソルを置く
@@ -7143,6 +7219,11 @@ function bindEvents() {
     renderProjectVersions().catch(() => {});
   });
   $('ep-sort').addEventListener('change', (e) => setEpisodeSort({ key: e.target.value }));
+  // 作業完了のチェック（0.97）
+  $('ep-done').addEventListener('change', (e) => setEpisodeDone(episode(), e.target.checked));
+  $('ep-done-filter').addEventListener('change', (e) => { epDoneFilter = e.target.value; renderEpisodeList(); });
+  $('ep-done-all').addEventListener('click', () => setAllDone(true).catch(fail));
+  $('ep-done-none').addEventListener('click', () => setAllDone(false).catch(fail));
   // 目次の検索：入力が止まったら探す。Esc で消す
   let searchTimer = null;
   $('ep-search').addEventListener('input', (e) => {
@@ -7399,6 +7480,8 @@ async function init() {
   // （iPhone で、バックアップパックを作っている途中などに裏で自動バックアップが動くと、メモリが足りなくなって落ちることがあった）。
   // 自分で押した保存・読み込みは止めない。閉じたら、見送った確認をする（自動バックアップは次の定期の確認で保存する）
   sync.setPauseCheck(() => AUTO_BACKUP_PAUSE_DIALOGS.some((id) => $(id)?.open));
+  // 日時付きのバックアップの中身がもう届いているか（届いていれば「新しいバックアップがあります」を出さない。0.97）
+  sync.setContentCheck(backupAlreadyHere);
   document.addEventListener('close', (e) => {
     if (!AUTO_BACKUP_PAUSE_DIALOGS.includes(e.target?.id) || sync.isPaused() || !syncCheckDeferred) return;
     syncCheckDeferred = false;

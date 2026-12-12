@@ -1667,3 +1667,19 @@ body.phrase-mode .workspace, body.phrase-mode .toolbar-left, body.phrase-mode .s
 .phrase-add-cat { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .phrase-add-cat select { width: auto; flex: 1 1 10em; min-width: 0; max-width: 18em; }
 .phrase-add-dialog .phrase-note { flex: none; width: 100%; box-sizing: border-box; }
+
+/* 作業完了のチェック（0.97）：目次の印・絞り込み、エピソードエリアのチェック */
+.ep-done-tools { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.ep-done-tools select { flex: 1; min-width: 0; padding: 4px 8px; font-size: 13px; }
+.ep-done-tools .count { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ep-done-tools .menu-list { left: auto; right: 0; }
+.episode-list .ep-done-mark { color: var(--accent); font-weight: bold; margin-right: 4px; }
+.episode-list button.active .ep-done-mark { color: inherit; }
+.ep-done-check { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; white-space: nowrap; cursor: pointer; }
+
+/* 表現集｜語彙集の切り替え（0.97） */
+.phrase-books { display: flex; gap: 4px; margin: 4px 0 10px; border-bottom: 1px solid var(--border); }
+.phrase-books .phrase-book-tab { border-radius: 6px 6px 0 0; border-bottom: none; font-size: 15px; padding: 6px 16px; }
+.phrase-books .phrase-book-tab.selected { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: bold; }
+.phrase-add-dialog .ask-message select { font-size: 15px; padding: 2px 6px; }
+.phrase-add-cat-sel { display: contents; }

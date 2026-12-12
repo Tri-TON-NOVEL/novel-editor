@@ -604,33 +604,25 @@ export function pullLive() {
   return pulling;
 }
 
-// 最新の記録を読み込めた端末：{ 端末名: その記録の日時(ms) }。
-// その端末の日時付きバックアップは、起動時には見ない（0.97：最新の記録がいちばん新しい中身なので、それで足りる）
-export function markLiveCovered(devicePrefix, at) {
-  const key = String(devicePrefix || '').replace(/_+$/, '');
-  if (!key || !at) return;
-  const map = { ...(prefs.get('sync.liveCovered', {}) || {}) };
-  map[key] = Math.max(Number(map[key]) || 0, at);
-  prefs.set('sync.liveCovered', map);
-}
-function liveCovers(entry) {
-  const key = String(entry?.prefix || '').replace(/_+$/, '');
-  const at = Number((prefs.get('sync.liveCovered', {}) || {})[key]) || 0;
-  return !!(key && at);
-}
-
 // ---------- 起動時の確認と同期 ----------
+
+// 日時付きのバックアップの中身が、もうこの端末に届いているかを確かめる（アプリが決める。0.97）
+let contentCheck = null;
+export function setContentCheck(fn) { contentCheck = fn || null; }
 
 /**
  * 他の端末のほうが新しいバックアップを保存していないか調べる。
  * 戻り値: null（何もしなくてよい）／{ entry, localChanged }
+ *
+ * 0.97：先に、ほかの端末の最新の記録（履歴）を取り込んで最新にする。そのあと日時付きのバックアップを見て、
+ * 中身がもうこの端末に届いているもの（取り込んだ最新の記録より前に作られた・中身がこの端末と同じ）は、知らせずに確認済みにする。
+ * 知らせるのは、この端末にまだ届いていない中身があるときだけ（前の版のアプリの端末・最新の記録を保存できなかったとき・
+ * 両方で書き換えて「あとで」と答えたときなど）。
  */
 export async function findNewer({ ignoreSeen = false } = {}) {
-  // 先に、ほかの端末の最新の記録を取り込む。最新の記録を読めた端末の日時付きバックアップは見ない
-  // （残るのは、前の版のアプリを使っていて最新の記録を置かない端末のものだけ）
   await pullLive();
   const list = await listAll();
-  const newest = ignoreSeen ? list[0] : list.find((e) => e.mine || !liveCovers(e));
+  const newest = list[0];
   const last = lastBackup();
   if (!newest || newest.mine) return null;
   if (last && newest.name === last.name) return null;
@@ -644,16 +636,18 @@ export async function findNewer({ ignoreSeen = false } = {}) {
   const seenAt = Number(prefs.get('sync.seenAt', 0)) || 0;
   if (!ignoreSeen && newest.at <= seenAt) return null;
   if (!ignoreSeen && prefs.get('sync.seen', '') === newest.name) return null;
-  // ファイル名の記録が失われても、中にある端末IDが同じなら自分のバックアップ。
   try {
     // 新しい形式は索引だけ、前の版の .json は先頭だけを読む（大きいファイルを丸ごと読まない）
     let data;
+    let archive = null;
     if (/\.json$/i.test(newest.name)) {
       const { text, complete } = await readStart(newest, 256 * 1024);
       data = complete ? JSON.parse(text) : parseBackupHead(text);
     } else {
-      data = (await openArchive({ readRange: (start, end) => readRange(newest, start, end) })).index;
+      archive = await openArchive({ size: newest.size, readRange: (start, end) => readRange(newest, start, end) });
+      data = archive.index;
     }
+    // ファイル名の記録が失われても、中にある端末IDが同じなら自分のバックアップ。
     if (data?.device?.id && data.device.id === deviceId()) {
       // この端末が置いたバックアップパックは、自動バックアップの件数には入れない（古いものとして消さない）
       if (data.reason === 'manual-pack') return null;
@@ -662,17 +656,36 @@ export async function findNewer({ ignoreSeen = false } = {}) {
       prefs.set('sync.last', { name: newest.name, at: new Date(newest.at).toISOString(), syncedAt: Date.now() });
       return null;
     }
-  } catch { /* 読めないときは従来どおり日時で判定する */ }
+    if (await alreadyHere(data, archive)) {
+      markSeen(newest);
+      return null;
+    }
+  } catch (e) { console.warn('他の端末のバックアップの中身を確かめられませんでした', e); /* 読めないときは従来どおり知らせる */ }
   return { entry: newest, localChanged: dirty };
+}
+
+// 日時付きのバックアップの中身が、もうこの端末にあるか
+//   ・その端末の最新の記録を、このバックアップを作ったあとの分まで取り込んである（端末の時計どうしでくらべる）
+//   ・または、入っている話・作品資料がすべて、この端末の今の中身と同じ（アプリが確かめる）
+// 手で作ったバックアップパック・前の版の .json は、中身をくらべずに従来どおり知らせる
+async function alreadyHere(data, archive) {
+  const dev = data?.device?.id;
+  const made = Date.parse(data?.createdAt || '') || 0;
+  const liveAt = dev ? Date.parse((prefs.get('sync.liveSeen', {}) || {})[dev] || '') || 0 : 0;
+  if (dev && made && liveAt && made <= liveAt) return true;
+  if (!archive || !contentCheck || data?.reason === 'manual-pack') return false;
+  return !!(await contentCheck(archive));
+}
+
+function markSeen(entry) {
+  prefs.set('sync.seen', entry.name);
+  const at = Number(entry.at) || parseName(entry.name || '')?.at || 0;
+  if (at) prefs.set('sync.seenAt', Math.max(Number(prefs.get('sync.seenAt', 0)) || 0, at));
 }
 
 // 確認が済んだ（読み込んだ、読み込まないと答えた、新しいものがなかった）
 export function markChecked(seenEntry = null) {
-  if (seenEntry) {
-    prefs.set('sync.seen', seenEntry.name);
-    const at = Number(seenEntry.at) || parseName(seenEntry.name || '')?.at || 0;
-    if (at) prefs.set('sync.seenAt', Math.max(Number(prefs.get('sync.seenAt', 0)) || 0, at));
-  }
+  if (seenEntry) markSeen(seenEntry);
   checked = true;
   listener();
 }
