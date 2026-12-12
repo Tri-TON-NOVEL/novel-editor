@@ -1684,9 +1684,13 @@ body.phrase-mode .workspace, body.phrase-mode .toolbar-left, body.phrase-mode .s
 .phrase-add-dialog .ask-message { display: flex; align-items: center; gap: 6px; }
 .phrase-add-dialog .ask-message select { width: auto; flex: none; font-size: 15px; padding: 2px 6px; }
 .phrase-add-cat-sel { display: contents; }
-/* 表現集・語彙集の「意味」（0.97） */
-.phrase-add.with-meaning .phrase-input { flex: 1 1 10em; }
-.phrase-add.with-meaning .phrase-meaning-input { flex: 2 1 16em; }
-.phrase-meaning { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; font-size: 14px; line-height: 1.6; margin-top: 4px; color: var(--text); }
-.phrase-meaning[hidden] { display: none; }
-.phrase-add-dialog .phrase-meaning { max-height: 30vh; overflow-y: auto; }
+/* 表現集のメモ・語彙集の意味（0.97：2つめの欄） */
+.phrase-add.with-second .phrase-input { flex: 1 1 10em; }
+.phrase-add.with-second .phrase-second-input { flex: 2 1 16em; }
+.phrase-second { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; font-size: 14px; line-height: 1.6; margin-top: 4px; color: var(--text); }
+.phrase-second[hidden] { display: none; }
+.phrase-add-dialog .phrase-second { max-height: 30vh; overflow-y: auto; }
+/* 見るための段（0.97）：カテゴリーの絞り込み・その「⋯」・検索・件数 */
+.phrase-search-row .phrase-cat-select { width: auto; flex: 0 1 auto; min-width: 9em; max-width: 14em; }
+.phrase-search-row .phrase-cat-menu { flex: none; position: relative; }
+.phrase-search-row .phrase-cat-menu .menu-list { left: 0; right: auto; }

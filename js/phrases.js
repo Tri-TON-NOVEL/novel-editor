@@ -3,7 +3,7 @@
 //
 // 保存：端末の設定（prefs）に、次の2つの一覧として置く。どちらも「環境」としてバックアップに入り、
 // 読み込むときは id ごとにまとめる（同じ表現は、あとで書き換えた方を使う）。
-//   phrases          … [{ id, text, categoryId, note, createdAt, updatedAt, book?, meaning? }]（book は語彙集の語だけ。meaning は意味）
+//   phrases          … [{ id, text, categoryId, note, createdAt, updatedAt, book?, meaning? }]（表現集は text＋note。語彙集は book: 'vocab' と text（単語）＋meaning（意味））
 //   phraseCategories … [{ id, name, updatedAt }]
 //   phraseDeleted    … { [消した表現・カテゴリーの id]: 消した日時 }（同期で、消したものが戻らないように）
 // categoryId が空、または消したカテゴリーのものは「未分類」。
@@ -120,16 +120,19 @@ export function mergePhraseBook(mine, remote, now = Date.now()) {
 // ---------- 語彙集（0.97） ----------
 // 表現集と同じ一覧（phrases・phraseCategories・phraseDeleted）に入れ、book: 'vocab' の印で分ける。
 // 印のないものは表現集（前の版のデータのまま）。同じ一覧なので、バックアップ・同期・消した記録はそのまま使える
+// 0.97：表現集は「表現（文章）とメモ」、語彙集は「単語と意味」の2つを登録する（field：2つめを入れる項目の名前）
 export const BOOKS = {
   phrase: {
-    title: '表現集', item: '表現', input: '思いついた表現', note: 'メモ（使いたい場面・出典など）', meaning: '意味（Enter で追加）', meaningShort: '意味',
-    catExample: '例：笑い、表情、情景', search: '表現・意味・メモを検索（スペースで区切ると、すべてを含むもの）',
-    empty: 'まだ表現がありません。上の欄に表現と意味を書いて Enter で追加できます。',
+    title: '表現集', item: '表現', input: '思いついた表現（文章）', field: 'note', fieldLabel: 'メモ',
+    fieldHint: 'メモ（使いたい場面・出典など）',
+    catExample: '例：笑い、表情、情景', search: '表現・メモを検索（スペースで区切ると、すべてを含むもの）',
+    empty: 'まだ表現がありません。上の欄に表現とメモを書いて Enter で追加できます。',
   },
   vocab: {
-    title: '語彙集', item: '語', input: '覚えておきたい語', note: 'メモ（使い方・例文・出典など）', meaning: '意味（Enter で追加）', meaningShort: '意味',
-    catExample: '例：動き、色、気持ち', search: '語・意味・メモを検索（スペースで区切ると、すべてを含むもの）',
-    empty: 'まだ語がありません。上の欄に語と意味を書いて Enter で追加できます。',
+    title: '語彙集', item: '単語', input: '覚えておきたい単語', field: 'meaning', fieldLabel: '意味',
+    fieldHint: '意味',
+    catExample: '例：動き、色、気持ち', search: '単語・意味を検索（スペースで区切ると、すべてを含むもの）',
+    empty: 'まだ単語がありません。上の欄に単語と意味を書いて Enter で追加できます。',
   },
 };
 export const bookOf = (x) => (x?.book === 'vocab' ? 'vocab' : 'phrase');

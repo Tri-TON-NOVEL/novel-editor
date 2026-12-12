@@ -4,6 +4,8 @@ import {
   newPhrase, newPhraseCategory, normalizePhrases, normalizePhraseCategories, filterPhrases, phraseCounts, isUncategorized,
 } from './phrases.js';
 
+const NEW_CAT = '#new'; // カテゴリーのプルダウンの「＋ 新しいカテゴリー…」
+
 function h(tag, props = {}, ...children) {
   const n = Object.assign(document.createElement(tag), props);
   for (const c of children.flat()) if (c != null && c !== false) n.append(c);
@@ -65,14 +67,6 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
     return c;
   }
 
-  async function addCategory() {
-    const c = await createCategory();
-    if (!c) return;
-    st().filterCat = c.id;
-    st().addCat = c.id;
-    render();
-  }
-
   async function renameCategory(c) {
     const name = (await askText('カテゴリーの名前', c.name, { ok: '変える' }))?.trim();
     if (!name || name === c.name) return;
@@ -99,54 +93,67 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
     render();
   }
 
-  function catOptions(list, value, { withNone = true } = {}) {
+  // カテゴリーのプルダウン。withNew：最後に「＋ 新しいカテゴリー…」を出し、選ぶとその場で作って選ぶ（b：どちらの集に作るか）
+  function catOptions(list, value, { withNone = true, withNew = false, b = book, onNew = null } = {}) {
     const sel = h('select');
     if (withNone) sel.append(new Option('未分類', ''));
     for (const c of list) sel.append(new Option(c.name, c.id));
+    if (withNew) sel.append(new Option('＋ 新しいカテゴリー…', NEW_CAT));
     sel.value = list.some((c) => c.id === value) ? value : '';
+    let prev = sel.value;
+    if (withNew) {
+      sel.addEventListener('change', async (e) => {
+        if (sel.value !== NEW_CAT) { prev = sel.value; return; }
+        e.stopImmediatePropagation(); // あとで足した「変えたとき」の処理は動かさない（作り終えたら onNew で知らせる）
+        sel.value = prev; // 作るのをやめたときは、前の選択に戻す
+        const c = await createCategory(b);
+        if (!c) return;
+        sel.insertBefore(new Option(c.name, c.id), sel.querySelector(`option[value="${NEW_CAT}"]`));
+        sel.value = c.id;
+        prev = c.id;
+        onNew?.(c);
+      });
+    }
     return sel;
   }
 
-  // すかさずメモする欄（いちばん上）
+  // すかさずメモする欄（いちばん上）。表現集は「表現とメモ」、語彙集は「単語と意味」の2つと、カテゴリーを入れて追加する。
+  // 1つめで Enter を押すと2つめの欄へ、2つめで Enter を押すと追加（改行は Shift+Enter）
   function quickAdd(list) {
     const input = h('textarea', { className: 'phrase-input', rows: 1, spellcheck: false,
-      placeholder: L().input, title: 'Enter で追加。改行は Shift+Enter' });
+      placeholder: L().input, title: `Enter で${L().fieldLabel}の欄へ。改行は Shift+Enter` });
     input.setAttribute('aria-label', `新しい${L().item}`);
-    const sel = catOptions(list, st().addCat);
+    const second = h('textarea', { className: 'phrase-input phrase-second-input', rows: 1, spellcheck: false,
+      placeholder: `${L().fieldHint}（Enter で追加）`, title: 'Enter で追加。改行は Shift+Enter' });
+    second.setAttribute('aria-label', `新しい${L().item}の${L().fieldLabel}`);
+    second.addEventListener('input', () => autoGrow(second));
+    const sel = catOptions(list, st().addCat, { withNew: true, onNew: (c) => { st().addCat = c.id; } });
     sel.setAttribute('aria-label', `追加する${L().item}のカテゴリー`);
     sel.addEventListener('change', () => { st().addCat = sel.value; });
-    // 語（表現）のあとに意味を書く（語で Enter を押すと意味の欄へ、意味で Enter を押すと追加）。表現集・語彙集とも
-    const meaning = h('textarea', { className: 'phrase-input phrase-meaning-input', rows: 1, spellcheck: false,
-      placeholder: L().meaning, title: 'Enter で追加。改行は Shift+Enter' });
-    if (meaning) {
-      meaning.setAttribute('aria-label', `新しい${L().item}の意味`);
-      input.title = 'Enter で意味の欄へ';
-      meaning.addEventListener('input', () => autoGrow(meaning));
-    }
     const add = () => {
       const text = input.value.replace(/\s+$/, '');
       if (!text.trim()) { input.focus(); return; }
       const item = withBook(newPhrase({ text, categoryId: sel.value }), book);
-      if (meaning) item.meaning = meaning.value.replace(/\s+$/, '');
+      item[L().field] = second.value.replace(/\s+$/, '');
       saveItems([...items(), item]);
-      st().addCat = sel.value;
+      st().addCat = item.categoryId;
       input.value = '';
-      if (meaning) meaning.value = '';
+      second.value = '';
       render(true);
       toast(`${L().item}を追加しました`);
     };
     const onEnter = (next) => (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); next(); }
     };
-    input.addEventListener('keydown', onEnter(() => (meaning && input.value.trim() ? meaning.focus() : add())));
-    meaning?.addEventListener('keydown', onEnter(add));
+    input.addEventListener('keydown', onEnter(() => (input.value.trim() ? second.focus() : input.focus())));
+    second.addEventListener('keydown', onEnter(add));
     input.addEventListener('input', () => autoGrow(input));
-    return { el: h('div', { className: 'phrase-add with-meaning' }, input, meaning, sel, btn('追加', add, 'primary')), input };
+    return { el: h('div', { className: 'phrase-add with-second' }, input, second, sel, btn('追加', add, 'primary')), input };
   }
 
-  // カテゴリーの切り替え（すべて・各カテゴリー・未分類）と、カテゴリーの追加・名前・削除
-  // （0.97：ボタンを並べていたのを、場所を取らないようプルダウンにした）
-  function catBar(list, counts, total) {
+  // 見るための段：カテゴリーの絞り込み（すべて・各カテゴリー・未分類）と、選んだカテゴリーの「⋯」（名前を変える・削除）。
+  // 0.97：カテゴリーを作るのは登録の段（カテゴリーのプルダウンの「＋ 新しいカテゴリー…」）に一本化した
+  function catFilter(list, counts, total) {
     const sel = h('select', { className: 'phrase-cat-select' });
     sel.setAttribute('aria-label', '表示するカテゴリー');
     sel.append(new Option(`すべて（${total}）`, ''));
@@ -155,43 +162,40 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
     sel.value = st().filterCat;
     sel.addEventListener('change', () => { st().filterCat = sel.value; if (st().filterCat !== UNCATEGORIZED) st().addCat = st().filterCat; render(); });
     const cur = list.find((c) => c.id === st().filterCat);
-    return h('div', { className: 'phrase-cats' },
-      sel,
-      btn('カテゴリー追加', addCategory, 'tool phrase-cat-add'),
-      cur ? btn('名前を変える…', () => renameCategory(cur), 'tool') : null,
-      cur ? btn('カテゴリーを削除', () => deleteCategory(cur), 'tool danger') : null);
+    if (!cur) return [sel];
+    const menu = h('details', { className: 'menu phrase-cat-menu' });
+    const summary = h('summary', { className: 'tool', textContent: '⋯', title: `カテゴリー「${cur.name}」の操作` });
+    summary.setAttribute('aria-label', `カテゴリー「${cur.name}」の操作`);
+    const close = (fn) => () => { menu.open = false; fn(); };
+    menu.append(summary, h('div', { className: 'menu-list' },
+      btn('名前を変える…', close(() => renameCategory(cur)), ''),
+      btn('カテゴリーを削除…', close(() => deleteCategory(cur)), 'danger')));
+    return [sel, menu];
   }
 
+  // 1件。表現集は表現とメモ、語彙集は単語と意味を、その場で書き直せる
   function card(p, list) {
     const text = h('textarea', { className: 'phrase-text', value: p.text, rows: 1, spellcheck: false });
     text.setAttribute('aria-label', L().item);
     text.addEventListener('input', () => { autoGrow(text); if (text.value.trim()) updateItem(p.id, { text: text.value }); });
     text.addEventListener('change', () => { if (!text.value.trim()) { text.value = p.text; toast(`${L().item}を空にはできません（消すときは「削除」）`); } });
-    const note = h('input', { type: 'text', className: 'phrase-note', value: p.note || '', placeholder: L().note, autocomplete: 'off' });
-    note.setAttribute('aria-label', 'メモ');
-    note.addEventListener('input', () => updateItem(p.id, { note: note.value }));
-    const sel = catOptions(list, isUncategorized(p, list) ? '' : p.categoryId);
+    const key = L().field;
+    const second = h('textarea', { className: 'phrase-second', value: p[key] || '', rows: 1, spellcheck: false, placeholder: L().fieldHint });
+    second.setAttribute('aria-label', L().fieldLabel);
+    second.addEventListener('input', () => { autoGrow(second); updateItem(p.id, { [key]: second.value }); });
+    const sel = catOptions(list, isUncategorized(p, list) ? '' : p.categoryId, { withNew: true, onNew: (c) => { updateItem(p.id, { categoryId: c.id }); render(); } });
     sel.setAttribute('aria-label', 'カテゴリー');
     sel.addEventListener('change', () => { updateItem(p.id, { categoryId: sel.value }); render(); });
-    // 表現・語の下に意味
-    let meaning = null;
-    {
-      meaning = h('textarea', { className: 'phrase-meaning', value: p.meaning || '', rows: 1, spellcheck: false, placeholder: '意味' });
-      meaning.setAttribute('aria-label', '意味');
-      meaning.addEventListener('input', () => { autoGrow(meaning); updateItem(p.id, { meaning: meaning.value }); });
-      requestAnimationFrame(() => autoGrow(meaning));
-    }
     const date = new Date(p.createdAt);
     const li = h('li', { className: 'phrase-card' },
       text,
-      meaning,
+      second,
       h('div', { className: 'phrase-foot' },
         sel,
-        note,
         h('span', { className: 'phrase-date', textContent: Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('ja-JP') }),
         btn('コピー', () => copy(text.value, `この${L().item}`), 'copy'),
         btn('削除', () => removePhrase(p), 'tool danger')));
-    requestAnimationFrame(() => autoGrow(text));
+    requestAnimationFrame(() => { autoGrow(text); autoGrow(second); });
     return li;
   }
 
@@ -235,8 +239,7 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
     root.replaceChildren(
       bookTabs(),
       add.el,
-      catBar(list, counts, all.length),
-      h('div', { className: 'phrase-search-row' }, search, countEl),
+      h('div', { className: 'phrase-search-row' }, ...catFilter(list, counts, all.length), search, countEl),
       listEl);
     fill();
     if (focusInput) add.input.focus();
@@ -257,36 +260,27 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
       destSel.setAttribute('aria-label', '登録先');
       for (const b of ['phrase', 'vocab']) destSel.append(new Option(BOOKS[b].title, b));
       destSel.value = dest;
+      // 2つめ：表現集はメモ、語彙集は意味
+      const second = h('textarea', { className: 'phrase-second', rows: 2, spellcheck: false });
+      second.addEventListener('input', () => autoGrow(second));
       const catBox = h('span', { className: 'phrase-add-cat-sel' });
       let sel = null;
-      const note = h('input', { type: 'text', className: 'phrase-note', placeholder: BOOKS[dest].note, autocomplete: 'off' });
-      note.setAttribute('aria-label', 'メモ');
-      const meaningEl = h('textarea', { className: 'phrase-meaning', rows: 2, spellcheck: false, placeholder: '意味' });
-      meaningEl.setAttribute('aria-label', '意味');
-      meaningEl.addEventListener('input', () => autoGrow(meaningEl));
-      const fillCats = () => {
-        sel = catOptions(cats(dest), state[dest].addCat);
+      const fill = () => {
+        sel = catOptions(cats(dest), state[dest].addCat, { withNew: true, b: dest });
         sel.setAttribute('aria-label', 'カテゴリー');
         catBox.replaceChildren(sel);
-        note.placeholder = BOOKS[dest].note;
-        meaningEl.placeholder = BOOKS[dest].meaningShort;
+        second.placeholder = BOOKS[dest].fieldHint;
+        second.setAttribute('aria-label', BOOKS[dest].fieldLabel);
       };
-      fillCats();
-      destSel.addEventListener('change', () => { dest = destSel.value === 'vocab' ? 'vocab' : 'phrase'; fillCats(); });
-      const addBtn = btn('カテゴリー追加', async () => {
-        const c = await createCategory(dest);
-        if (!c) return;
-        sel.append(new Option(c.name, c.id));
-        sel.value = c.id;
-      }, 'tool');
+      fill();
+      destSel.addEventListener('change', () => { dest = destSel.value === 'vocab' ? 'vocab' : 'phrase'; fill(); });
       const cancel = h('button', { type: 'button', textContent: 'キャンセル' });
       const ok = h('button', { type: 'submit', textContent: '登録', className: 'primary' });
       const form = h('form', { method: 'dialog', className: 'dialog' },
         h('p', { className: 'ask-message' }, destSel, ' に登録'),
         text,
-        meaningEl,
-        h('div', { className: 'phrase-add-cat' }, catBox, addBtn),
-        note,
+        second,
+        h('div', { className: 'phrase-add-cat' }, catBox),
         h('div', { className: 'dialog-foot' }, cancel, ok));
       dlg.append(form);
       document.body.append(dlg);
@@ -303,8 +297,8 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
         e.preventDefault();
         const value = text.value.replace(/\s+$/, '');
         if (!value.trim()) { text.focus(); return; }
-        const item = withBook(newPhrase({ text: value, categoryId: sel.value, note: note.value.trim() }), dest);
-        item.meaning = meaningEl.value.replace(/\s+$/, '');
+        const item = withBook(newPhrase({ text: value, categoryId: sel.value }), dest);
+        item[BOOKS[dest].field] = second.value.replace(/\s+$/, '');
         saveItems([...items(dest), item], dest);
         state[dest].addCat = sel.value; // 次に登録するときも、同じカテゴリーを最初に選んでおく
         const name = cats(dest).find((c) => c.id === sel.value)?.name || '未分類';
@@ -316,7 +310,7 @@ export function initPhrases(root, { prefs, toast, copy, ask, askText, onChange =
       dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
       dlg.showModal();
       autoGrow(text);
-      meaningEl.focus(); // すぐ意味を書けるように
+      second.focus(); // すぐメモ（意味）を書けるように
     });
   }
 
