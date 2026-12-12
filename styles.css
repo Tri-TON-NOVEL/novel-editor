@@ -1681,5 +1681,12 @@ body.phrase-mode .workspace, body.phrase-mode .toolbar-left, body.phrase-mode .s
 .phrase-books { display: flex; gap: 4px; margin: 4px 0 10px; border-bottom: 1px solid var(--border); }
 .phrase-books .phrase-book-tab { border-radius: 6px 6px 0 0; border-bottom: none; font-size: 15px; padding: 6px 16px; }
 .phrase-books .phrase-book-tab.selected { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: bold; }
-.phrase-add-dialog .ask-message select { font-size: 15px; padding: 2px 6px; }
+.phrase-add-dialog .ask-message { display: flex; align-items: center; gap: 6px; }
+.phrase-add-dialog .ask-message select { width: auto; flex: none; font-size: 15px; padding: 2px 6px; }
 .phrase-add-cat-sel { display: contents; }
+/* 表現集・語彙集の「意味」（0.97） */
+.phrase-add.with-meaning .phrase-input { flex: 1 1 10em; }
+.phrase-add.with-meaning .phrase-meaning-input { flex: 2 1 16em; }
+.phrase-meaning { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; font-size: 14px; line-height: 1.6; margin-top: 4px; color: var(--text); }
+.phrase-meaning[hidden] { display: none; }
+.phrase-add-dialog .phrase-meaning { max-height: 30vh; overflow-y: auto; }
