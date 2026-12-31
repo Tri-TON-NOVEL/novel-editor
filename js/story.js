@@ -371,3 +371,111 @@ export function splitOutTo(s, pieceId, start, end, toAreaId) {
   fillRows(s);
   return m;
 }
+
+// ---------- 話の連番（第〇話） ----------
+// 行の先頭にある「第3話」だけを見出しとして扱う。「第3話で〜」のように文章が続くものは、文中の記述なので番号を変えない
+//   見出し：第3話／第3話　題名／第3話「題名」／■第3話：題名／【第3話】題名
+const KAN = '〇一二三四五六七八九';
+const NO = '[0-9]+|[０-９]+|[〇零一二三四五六七八九十百千]+';
+const EP_HEAD = new RegExp(
+  `^([ \\t　]*[■□◆◇●○◎★☆▼▽▲△・＃#＊*]*[ \\t　]*(?:([【〔〈《])|[「『（(])?[ \\t　]*第)(${NO})(?=話(?:([】〕〉》])|[」』）)]?(?:$|[ \\t　「『【〔〈《（(：:｜|―—─–－-])))`);
+// 番号を入れる印（行の先頭の「第＊＊話」。＊は半角でも、いくつでもよい）
+const EP_MARK = /(?:^|\n)[ \t　]*[■□◆◇●○◎★☆▼▽▲△・＃#]*[ \t　]*[【〔〈《「『（(]?第([＊*]+)話$/;
+
+function readNo(t) {
+  if (/^[0-9０-９]+$/.test(t)) return Number(t.normalize('NFKC'));
+  if (!/[十百千]/.test(t)) return Number([...t].map((c) => (c === '零' ? 0 : KAN.indexOf(c))).join(''));
+  let sum = 0;
+  let d = 0;
+  for (const c of t) {
+    const unit = { 十: 10, 百: 100, 千: 1000 }[c];
+    if (unit) { sum += (d || 1) * unit; d = 0; } else d = c === '零' ? 0 : KAN.indexOf(c);
+  }
+  return sum + d;
+}
+
+// like（近くの番号）と同じ書き方（半角・全角・漢数字、01 のような桁そろえ）で n を書く
+function writeNo(n, like = '1') {
+  const width = /^[0０]/.test(like) ? like.length : 0;
+  if (/^[0-9]/.test(like)) return String(n).padStart(width, '0');
+  if (/^[０-９]/.test(like)) return String(n).padStart(width, '0').replace(/\d/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0));
+  if ((like.length > 1 && !/[十百千]/.test(like)) || n > 9999) return [...String(n)].map((c) => KAN[c]).join(''); // 一二・二〇
+  let out = '';
+  for (const [unit, c] of [[1000, '千'], [100, '百'], [10, '十'], [1, '']]) {
+    const d = Math.floor(n / unit) % 10;
+    if (d) out += (d === 1 && c ? '' : KAN[d]) + c;
+  }
+  return out || '〇';
+}
+
+// 文章の中の話の見出し：[{ at: 番号の位置, raw: 書かれている番号, no }]
+export function episodeHeads(text) {
+  const out = [];
+  let pos = 0;
+  for (const line of text.split('\n')) {
+    const m = EP_HEAD.exec(line);
+    // 【第3話】のような囲みは、始まりの括弧があるときだけ、すぐ後ろに題名が続いてよい
+    if (m && (!m[4] || m[2] || /^話.(?:$|[ \t　])/.test(line.slice(m[0].length)))) out.push({ at: pos + m[1].length, raw: m[3], no: readNo(m[3]) });
+    pos += line.length + 1;
+  }
+  return out;
+}
+
+// カーソルのすぐ前に「第＊＊話」があれば、＊＊の範囲 [start, end]
+export function episodeMark(text, caret) {
+  const m = EP_MARK.exec(text.slice(0, caret));
+  return m ? [caret - 1 - m[1].length, caret - 1] : null;
+}
+
+// 見出しの番号を by だけずらした文章（後ろから直すので、前の位置はずれない）
+function moveHeads(texts, heads, by) {
+  const out = [...texts];
+  for (const h of [...heads].reverse()) out[h.k] = out[h.k].slice(0, h.at) + writeNo(h.no + by, h.raw) + out[h.k].slice(h.at + h.raw.length);
+  return out;
+}
+
+// 入力された開始番号（半角・全角・漢数字。「第10話」でもよい）。読めなければ null
+export function parseEpisodeNo(text) {
+  const m = new RegExp(`^第?(${NO})話?$`).exec(text.trim());
+  const n = m ? readNo(m[1]) : NaN;
+  return n >= 0 && n <= 99999 ? n : null;
+}
+
+// texts の i 番目の、at の位置にある見出しの番号を no に変え、それより後ろの見出しも同じだけずらす
+export function setEpisodeNo(texts, i, at, no) {
+  const heads = texts.flatMap((text, k) => episodeHeads(text).map((h) => ({ ...h, k })));
+  const here = heads.findIndex((h) => h.k === i && h.at === at);
+  const from = heads[here];
+  const by = no - from.no;
+  const rest = by ? heads.slice(here + 1).filter((h) => h.no >= from.no) : [];
+  return { texts: moveHeads(texts, by ? [from, ...rest] : [], by), no, caret: at + writeNo(no, from.raw).length + 1, shifted: rest.length };
+}
+
+/**
+ * texts（同じ列の項目の文章。並びの順）の i 番目の start〜end を話の番号に置き換え、後ろの見出しを1つずつ繰り上げる。
+ * 番号はすぐ前の見出しの次。前になければ、すぐ後ろの見出しの番号（それもなければ1）。
+ * 同じ番号が後ろになければ（欠番に入れたときは）、後ろは変えない。
+ * lead・tail：番号の前後に足す文字（「第」「話」や改行）
+ * startNo：番号を指定するとき。後ろの見出しは、その次の番号から続くようにずらす
+ * 戻り値：{ texts, no, caret（入れた後のカーソル）, shifted（繰り上げた見出しの数） }
+ */
+export function insertEpisodeNo(texts, i, start, end, lead = '', tail = '', startNo = null) {
+  const before = [];
+  const after = [];
+  texts.forEach((text, k) => {
+    for (const h of episodeHeads(text)) (k < i || (k === i && h.at < start) ? before : after).push({ ...h, k });
+  });
+  const prev = before.at(-1);
+  const next = after[0];
+  const no = startNo ?? (prev ? prev.no + 1 : next ? next.no : 1);
+  const num = writeNo(no, (prev || next)?.raw);
+  let shift = [];
+  let by = 1;
+  if (startNo !== null) {
+    by = next ? no + 1 - next.no : 0;
+    if (by) shift = after.filter((h) => h.no >= next.no);
+  } else if (after.some((h) => h.no === no)) shift = after.filter((h) => h.no >= no);
+  const out = moveHeads(texts, shift, by);
+  out[i] = out[i].slice(0, start) + lead + num + tail + out[i].slice(end);
+  return { texts: out, no, caret: start + lead.length + num.length + tail.length, shifted: shift.length };
+}

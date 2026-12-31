@@ -4,6 +4,7 @@ import {
   normalizeStory, areaPieces, addArea, removeArea, splitPiece, mergeWithNext, moveRow, insertRow, removeRow, swapRow,
   timeline, rowName, pieceChapters, inTimelineOrder, addChapterGroup, chapterPlotText,
   STATUSES, statusOf, setStatus, placePiece, insertPiece, insertPieceBefore, removePiece, moveRowTo, moveTextTo, moveInChapter, splitOutTo,
+  episodeHeads, episodeMark, insertEpisodeNo, setEpisodeNo, parseEpisodeNo,
 } from './story.js';
 import { countChars } from './format.js';
 import { keepScroll } from './tables.js';
@@ -94,6 +95,7 @@ export function initStory(opts) {
   let revealPiece = false; // 項目を動かした直後は、その項目が見えるようにスクロールする
   const selected = new Set(); // 年表で選んだ項目
   const EDITOR = 'st-editor'; // 書いている項目の入力欄の id（全て選択・貼り付けで使う）
+  const numbered = []; // 話の番号を入れた記録（「戻す」「やり直す」で、繰り上げたほかの項目もそろえる）
   let regrow = null; // 書く欄の幅を見張る（ResizeObserver）
 
   const story = () => {
@@ -308,6 +310,71 @@ export function initStory(opts) {
       render();
     }, 'tool', 'カーソルの位置で項目を2つに分けます（後ろは年表の次の行へ）'));
     const send = keepFocus(btn('選択部分を移す…', () => sendSelection(s).catch(() => {}), 'tool', '選んだ文字を、ほかの列（場面・人物・地域等）の好きな時期へ移します'));
+    // 話の番号：カーソルの行に「第〇話」を入れる。startNo があればその番号から（カーソルが見出しの行にあれば、その番号を変える）
+    const addEpNo = (t, startNo = null) => {
+      const v = t.value;
+      const at = t.selectionStart;
+      const from = v.slice(0, at).lastIndexOf('\n') + 1;
+      const to = v.indexOf('\n', at) < 0 ? v.length : v.indexOf('\n', at);
+      const line = v.slice(from, to);
+      const head = episodeHeads(line)[0];
+      if (head && startNo !== null) { applyEpNo(t, (texts, i) => setEpisodeNo(texts, i, from + head.at, startNo), true); return; }
+      const put = (a, b, lead, tail, back = 0) => applyEpNo(t, (texts, i) => {
+        const r = insertEpisodeNo(texts, i, a, b, lead, tail, startNo);
+        return { ...r, caret: r.caret - back };
+      });
+      // カーソルが行の先頭（空の行も）ならそこへ。そこがもう話の見出しならその前の行に、行の途中なら文を切らずに次の行に入れる
+      if (!line.trim()) put(from, to, '第', '話');
+      else if (at === from && head) put(from, from, '第', '話\n', 1);
+      else if (at === from) put(from, from, '第', '話　');
+      else put(to, to, '\n第', '話');
+    };
+    const epTarget = () => {
+      const t = editor();
+      if (t && document.activeElement === t) return t;
+      toast('「第〇話」を入れたい場所に、文章の中でカーソルを置いてください');
+      return null;
+    };
+    const askEpNo = async () => {
+      const t = epTarget();
+      if (!t) return;
+      const [a, b] = [t.selectionStart, t.selectionEnd];
+      const from = t.value.slice(0, a).lastIndexOf('\n') + 1;
+      const head = episodeHeads(t.value.slice(from).split('\n', 1)[0])[0];
+      const text = await askText(head ? 'この話の番号（後ろの話番号も、続きになるようにずらします）' : '開始番号（ここに「第〇話」を入れ、後ろの話番号はその続きになります）', String(head?.no ?? 1));
+      if (text === null || !t.isConnected) return;
+      const no = parseEpisodeNo(text);
+      t.focus({ preventScroll: true });
+      t.setSelectionRange(a, b);
+      if (no === null) { toast('番号は 0〜99999 の数字で入れてください', true); return; }
+      addEpNo(t, no);
+    };
+    const epNo = keepFocus(btn('話番号を入れる', () => {
+      if (held) { held = false; return; } // 長押しで画面を出したあとに指を離したとき
+      const t = epTarget();
+      if (t) addEpNo(t);
+    }, 'tool ep-no-btn', 'カーソルの行に「第〇話」を入れます。番号は前の話の次になり、この列の後ろの話番号は1つずつ繰り上がります。右クリック（スマホ・タブレットは長押し）で、開始番号を入力できます'));
+    // 右クリック・長押しで開始番号を聞く（iPhone・iPad は長押しで contextmenu が起きないので、自分で時間を計る）
+    let held = false;
+    let holdTimer = null;
+    let holdAt = null;
+    const endHold = () => clearTimeout(holdTimer);
+    epNo.addEventListener('pointerdown', (e) => {
+      held = false;
+      endHold();
+      if (e.pointerType === 'mouse') return;
+      holdAt = [e.clientX, e.clientY];
+      holdTimer = setTimeout(() => { held = true; askEpNo().catch(() => {}); }, 550);
+    });
+    epNo.addEventListener('pointermove', (e) => { if (holdAt && Math.hypot(e.clientX - holdAt[0], e.clientY - holdAt[1]) > 12) endHold(); });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) epNo.addEventListener(type, endHold);
+    epNo.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (held) return; // 長押しの計時で、もう出している
+      endHold();
+      held = e.pointerType === 'touch' || e.pointerType === 'pen';
+      askEpNo().catch(() => {});
+    });
     // 項目へ飛ぶ・入れる（飛んだ・入れた項目は一覧の一番上に出て、書ける状態になる）
     const goTo = (p, changedData = false) => {
       activeId = p.id;
@@ -317,7 +384,7 @@ export function initStory(opts) {
       render();
     };
     const head = h('div', { className: 'st-tools st-edit-tools' },
-      split, send,
+      split, send, epNo,
       btn('一番上へ', () => goTo(pieces[0]), 'tool', '一番上の項目へ飛びます'),
       btn('一番下へ', () => goTo(pieces[pieces.length - 1]), 'tool', '一番下の項目へ飛びます'),
       btn('上へ挿入', () => goTo(insertPieceBefore(s, activeId), true), 'tool', '書いている項目のすぐ上に、空の項目を入れます'),
@@ -396,6 +463,57 @@ export function initStory(opts) {
       // 入力欄は文章の長さまで伸びているので、一覧の方をスクロールする
       list.scrollTo({ top: top ? t.offsetTop - 6 : t.offsetTop + t.offsetHeight - list.clientHeight + 6, behavior: 'smooth' });
     };
+    // 項目の文章を変えて、出ている入力欄にも写す
+    const setPiece = (p, text) => {
+      p.text = text;
+      const ta = [...list.querySelectorAll('.st-piece')].find((x) => x.dataset.piece === p.id);
+      if (ta && ta.value !== text) { ta.value = text; keepScroll(ta, () => fit(ta)); }
+    };
+    // 話の番号を入れる・変える（make：この列の全項目の文章と、t の項目が何番目かを受け取り、変えた後の文章を返す）
+    const applyEpNo = (t, make, changedNo = false) => {
+      const all = areaPieces(s, areaId);
+      const i = all.findIndex((p) => p.id === t.dataset.piece);
+      if (i < 0) return;
+      const old = all.map((p) => p.text);
+      const r = make(old, i);
+      if (r.texts.every((x, k) => x === old[k])) return;
+      const now = r.texts[i];
+      // 書いている項目は、変わる部分だけを打ち込んだことにする（ブラウザの「元に戻す」がそのまま効く）
+      let a = 0;
+      while (a < old[i].length && old[i][a] === now[a]) a++;
+      let z = 0;
+      while (z < Math.min(old[i].length, now.length) - a && old[i].at(-1 - z) === now.at(-1 - z)) z++;
+      const others = all.map((p, k) => ({ id: p.id, before: old[k], after: r.texts[k] })).filter((x, k) => k !== i && x.before !== x.after);
+      numbered.push({ id: all[i].id, before: old[i], after: now, others });
+      if (numbered.length > 50) numbered.shift();
+      t.setSelectionRange(a, old[i].length - z);
+      if (!document.execCommand('insertText', false, now.slice(a, now.length - z)) || t.value !== now) {
+        t.value = now;
+        t.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      t.setSelectionRange(r.caret, r.caret);
+      for (const x of others) setPiece(all.find((p) => p.id === x.id), x.after);
+      edit();
+      toast((changedNo ? `第${r.no}話に変えました` : `第${r.no}話を入れました`) + (r.shifted ? `（後ろの${r.shifted}か所の話番号も続きに直しました。「戻す」で元に戻せます）` : ''));
+    };
+    // 「戻す」「やり直す」で番号を入れる前・後の文章になったら、繰り上げたほかの項目も合わせる
+    const followHistory = (t, undo) => {
+      const [from, to] = undo ? ['after', 'before'] : ['before', 'after'];
+      const n = numbered.findLast((x) => x.id === t.dataset.piece && x[to] === t.value && !!x.undone !== undo);
+      if (!n) return;
+      n.undone = undo;
+      let left = 0;
+      for (const x of n.others) {
+        const p = s.pieces.find((q) => q.id === x.id);
+        if (p?.text === x[from]) setPiece(p, x[to]); else left++;
+      }
+      if (left) toast(`あとから書き換えた項目が${left}つあり、そこの話番号はそのままです`, true);
+    };
+    // 行の先頭で「第＊＊話」と書いたら、番号に替える
+    const checkMark = (t) => {
+      const m = t.selectionStart === t.selectionEnd && episodeMark(t.value, t.selectionStart);
+      if (m) { applyEpNo(t, (texts, i) => insertEpisodeNo(texts, i, ...m)); t.setSelectionRange(t.selectionStart + 1, t.selectionStart + 1); }
+    };
     let jumpEl = null; // 一覧の一番上に出す項目
     pieces.forEach((p, i) => {
       if (i > 0) {
@@ -410,7 +528,14 @@ export function initStory(opts) {
       if (isActive) t.id = EDITOR;
       const chs = inChapter.get(p.id);
       if (chs) t.title = `章：${chs.map((c) => c.title || '（無題）').join('、')}`;
-      t.addEventListener('input', () => { p.text = t.value; keepScroll(t, () => fit(t)); edit(); });
+      t.addEventListener('input', (e) => {
+        p.text = t.value;
+        keepScroll(t, () => fit(t));
+        edit();
+        if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') followHistory(t, e.inputType === 'historyUndo');
+        else if (e.inputType?.startsWith('insert') && !e.isComposing) checkMark(t);
+      });
+      t.addEventListener('compositionend', () => setTimeout(() => { if (t.isConnected) checkMark(t); })); // 変換を確定し終わってから
       // 押した項目が「書いている項目」になり（道具はその項目に効く）、入力欄が広がる。ほかの項目は元の高さに戻る
       t.addEventListener('focus', () => openPiece(t));
       list.append(h('div', { className: 'st-piece-head' }, statusPick(p, `${areaName(area)}の項目 ${i + 1}の状態`)), t);
