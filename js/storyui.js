@@ -6,6 +6,7 @@ import {
   STATUSES, statusOf, setStatus, placePiece, insertPiece, insertPieceBefore, removePiece, moveRowTo, moveTextTo, moveInChapter, splitOutTo,
 } from './story.js';
 import { countChars } from './format.js';
+import { keepScroll } from './tables.js';
 
 export const COLUMN_WORD = '場面・人物・地域等';
 
@@ -375,7 +376,7 @@ export function initStory(opts) {
       if (isActive) t.id = EDITOR;
       const chs = inChapter.get(p.id);
       if (chs) t.title = `章：${chs.map((c) => c.title || '（無題）').join('、')}`;
-      t.addEventListener('input', () => { p.text = t.value; fit(t); edit(); });
+      t.addEventListener('input', () => { p.text = t.value; keepScroll(t, () => fit(t)); edit(); });
       // 押した項目が「書いている項目」になり（道具はその項目に効く）、入力欄が広がる。ほかの項目は元の高さに戻る
       t.addEventListener('focus', () => {
         if (openId === p.id && t.classList.contains('open')) return;
@@ -405,7 +406,7 @@ export function initStory(opts) {
     regrow = new ResizeObserver(() => {
       if (list.clientWidth === lastW) return;
       lastW = list.clientWidth;
-      for (const ta of list.querySelectorAll('.st-piece')) fit(ta);
+      keepScroll(list, () => { for (const ta of list.querySelectorAll('.st-piece')) fit(ta); });
     });
     regrow.observe(list);
   }

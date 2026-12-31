@@ -6,7 +6,7 @@ import {
 import { siteOrder, siteSupports } from './sites/index.js';
 import kakuyomuSite from './sites/kakuyomu.js';
 import * as format from './format.js';
-import { categorizedTable, chapterList, CHARACTER_COLUMNS, WORLD_COLUMNS } from './tables.js';
+import { categorizedTable, chapterList, keepScroll, CHARACTER_COLUMNS, WORLD_COLUMNS } from './tables.js';
 import {
   requestPersistence,
   makeEpisodeFile, isEpisodeFile, parseEpisodeFile,
@@ -346,8 +346,10 @@ function setXCount() {
 function fitNovelTitle() {
   const t = el.novelTitle;
   if (!t.offsetParent) return; // 隠れているとき（スマートフォンの目次を閉じているとき）は、見えたときに合わせる
-  t.style.height = 'auto';
-  t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`;
+  keepScroll(t, () => {
+    t.style.height = 'auto';
+    t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`;
+  });
 }
 
 function updateCounts() {

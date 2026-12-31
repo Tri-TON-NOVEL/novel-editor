@@ -46,6 +46,15 @@ function btn(text, onClick, className = 'tool') {
   return b;
 }
 
+// 入力欄 t の高さを合わせる間、まわりのスクロール位置を保つ。
+// 高さを測るために一度縮めると、中身が短くなった分だけスクロール位置が詰められ、書いている行が画面の下へ動いてしまうため
+export function keepScroll(t, fit) {
+  const kept = [];
+  for (let n = t; n; n = n.parentElement) if (n.scrollTop) kept.push([n, n.scrollTop]);
+  fit();
+  for (const [n, top] of kept) if (n.scrollTop !== top) n.scrollTop = top;
+}
+
 // 中身に合わせて高さを伸ばす
 export function autosize(t) {
   t.style.height = 'auto';
@@ -450,11 +459,11 @@ export function categorizedTable(container, getData, opts) {
         ta.dataset.key = c.key;
         ta.addEventListener('input', () => {
           item[c.key] = ta.value;
-          autosize(ta);
+          keepScroll(ta, () => autosize(ta));
           // 所属ごとに分けたとき、同じ人物が2つ以上の表に出る。ほかの表の同じ欄もそろえる
           if (groupBy) {
             for (const other of body.querySelectorAll(`tr[data-id="${item.id}"] textarea[data-key="${c.key}"]`)) {
-              if (other !== ta) { other.value = ta.value; autosize(other); }
+              if (other !== ta) { other.value = ta.value; keepScroll(other, () => autosize(other)); }
             }
           }
           onChange();

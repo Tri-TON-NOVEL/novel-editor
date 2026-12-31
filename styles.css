@@ -1128,6 +1128,11 @@ button.task-running:disabled {
   #body { flex: none; min-height: 55dvh; }
   #plot, #free-memo { flex: none; min-height: 30dvh; }
   .pane-body .field.grow, .pane-side .field.grow { flex: none; }
+  /* 活動報告も同じ：カードを縮めず、画面ごとスクロールする（なろう活動報告の本文がつぶれないように：0.97） */
+  .report-grid { flex: none; overflow-y: visible; }
+  .report-grid .field.grow { flex: none; }
+  #x-text { flex: none; min-height: max(150px, 25dvh); }
+  #narou-report-body { flex: none; min-height: max(240px, 45dvh); }
 }
 @media (max-width: 600px) {
   .history .label { display: none; }

@@ -3,6 +3,7 @@ import {
   PHRASES_KEY, PHRASE_CATEGORIES_KEY, PHRASE_DELETED_KEY, UNCATEGORIZED, normalizePhraseDeleted, BOOKS, bookOf, inBook, withBook,
   newPhrase, newPhraseCategory, normalizePhrases, normalizePhraseCategories, filterPhrases, phraseCounts, isUncategorized,
 } from './phrases.js';
+import { keepScroll } from './tables.js';
 
 const NEW_CAT = '#new'; // カテゴリーのプルダウンの「＋ 新しいカテゴリー…」
 
@@ -18,8 +19,10 @@ function btn(text, onClick, className = 'tool', title = '') {
 }
 // 中身に合わせて高さを変える（表現は短いことが多いので、1〜数行）
 function autoGrow(t) {
-  t.style.height = 'auto';
-  t.style.height = `${t.scrollHeight + 2}px`;
+  keepScroll(t, () => {
+    t.style.height = 'auto';
+    t.style.height = `${t.scrollHeight + 2}px`;
+  });
 }
 
 /**
