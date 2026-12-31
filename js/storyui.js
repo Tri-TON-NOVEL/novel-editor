@@ -351,7 +351,9 @@ export function initStory(opts) {
         expandAll ? 'すべての項目を3行だけ出します（押した項目は広がります）' : 'すべての項目を、行数分の高さで全文を出します'),
       keepFocus(btn('全て選択', () => opts.selectAll(EDITOR))),
       btn('コピー', () => { const p = active(); if (p.text) opts.copy(p.text, 'この項目'); else toast('項目は空です'); }, 'copy'),
-      keepFocus(btn('貼り付け', () => opts.paste(EDITOR), 'tool', 'クリップボードの文字を、カーソルの位置へ貼り付けます')));
+      keepFocus(btn('貼り付け', () => opts.paste(EDITOR), 'tool', 'クリップボードの文字を、カーソルの位置へ貼り付けます')),
+      keepFocus(jumpBtn('top', () => jumpText('top'), '書いている項目の文章の一番上へ')),
+      keepFocus(jumpBtn('bottom', () => jumpText('bottom'), '書いている項目の文章の一番下へ')));
     body.append(head);
 
     const list = h('div', { className: 'st-pieces' + (expandAll ? ' expand' : '') });
@@ -361,6 +363,38 @@ export function initStory(opts) {
     const fit = (ta) => {
       if (expandAll || ta.classList.contains('open')) grow(ta);
       else ta.style.height = '';
+    };
+    // 項目を「書いている項目」にして、入力欄を広げる
+    const openPiece = (t) => {
+      const id = t.dataset.piece;
+      if (openId === id && t.classList.contains('open')) return;
+      activeId = id;
+      openId = id;
+      // 押した欄が画面の同じ位置に留まるようにする（上の欄が縮んでも、押した欄がずれない）
+      const before = t.getBoundingClientRect().top;
+      for (const ta of list.querySelectorAll('.st-piece')) {
+        const me = ta === t;
+        ta.classList.toggle('active', me);
+        ta.classList.toggle('open', me);
+        if (me) ta.id = EDITOR; else ta.removeAttribute('id');
+        fit(ta);
+      }
+      list.scrollTop += t.getBoundingClientRect().top - before;
+    };
+    // 書いている項目の文章の一番上・一番下へ（本文の「↑」「↓」と同じ。カーソルもそこへ）
+    // 指で触る端末では、キーボードが出ないよう、カーソルは動かさずにスクロールだけにする
+    const jumpText = (to) => {
+      const t = editor();
+      if (!t) return;
+      const top = to === 'top';
+      openPiece(t); // 3行に折りたたまれているときは、広げてから移る
+      if (!matchMedia('(pointer: coarse)').matches) {
+        const pos = top ? 0 : t.value.length;
+        t.focus({ preventScroll: true });
+        t.setSelectionRange(pos, pos);
+      }
+      // 入力欄は文章の長さまで伸びているので、一覧の方をスクロールする
+      list.scrollTo({ top: top ? t.offsetTop - 6 : t.offsetTop + t.offsetHeight - list.clientHeight + 6, behavior: 'smooth' });
     };
     let jumpEl = null; // 一覧の一番上に出す項目
     pieces.forEach((p, i) => {
@@ -378,21 +412,7 @@ export function initStory(opts) {
       if (chs) t.title = `章：${chs.map((c) => c.title || '（無題）').join('、')}`;
       t.addEventListener('input', () => { p.text = t.value; keepScroll(t, () => fit(t)); edit(); });
       // 押した項目が「書いている項目」になり（道具はその項目に効く）、入力欄が広がる。ほかの項目は元の高さに戻る
-      t.addEventListener('focus', () => {
-        if (openId === p.id && t.classList.contains('open')) return;
-        activeId = p.id;
-        openId = p.id;
-        // 押した欄が画面の同じ位置に留まるようにする（上の欄が縮んでも、押した欄がずれない）
-        const before = t.getBoundingClientRect().top;
-        for (const ta of list.querySelectorAll('.st-piece')) {
-          const me = ta === t;
-          ta.classList.toggle('active', me);
-          ta.classList.toggle('open', me);
-          if (me) ta.id = EDITOR; else ta.removeAttribute('id');
-          fit(ta);
-        }
-        list.scrollTop += t.getBoundingClientRect().top - before;
-      });
+      t.addEventListener('focus', () => openPiece(t));
       list.append(h('div', { className: 'st-piece-head' }, statusPick(p, `${areaName(area)}の項目 ${i + 1}の状態`)), t);
       // 区切った・足した・年表から開いた項目は、一覧の一番上に出す
       if (jumpTo === p.id) jumpEl = t;
